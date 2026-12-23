@@ -42,8 +42,35 @@ export function formatCefEvent(
 }
 
 /**
- * Dispatches high-confidence alerts to Slack, Discord, CEF, or generic SIEM JSON webhooks.
- * Never throws or blocks request handling.
+ * Computes an HMAC-SHA256 hex digest using the WinterCG Web Crypto API.
+ * Used to sign outgoing SOAR / SIEM webhooks (`X-MirageGuard-Signature: sha256=...`).
+ */
+export async function signWebhookPayload(
+  secret: string,
+  timestampSec: string,
+  body: string,
+): Promise<string> {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  const sigBuffer = await crypto.subtle.sign(
+    'HMAC',
+    key,
+    enc.encode(`${timestampSec}.${body}`),
+  );
+  return Array.from(new Uint8Array(sigBuffer))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+/**
+ * Dispatches high-confidence alerts to Slack, Discord, CEF, or generic SIEM/SOAR JSON webhooks.
+ * Supports optional HMAC-SHA256 signatures (`webhookSecret`). Never throws or blocks request handling.
  */
 export async function dispatchAlertIfNeeded(
   session: AttackerSession,
@@ -61,15 +88,25 @@ export async function dispatchAlertIfNeeded(
     ? formatCefEvent(session)
     : JSON.stringify(formatWebhookPayload(session, config.webhookFormat));
 
+  const headers: Record<string, string> = {
+    'Content-Type': isCef ? 'text/plain; charset=utf-8' : 'application/json',
+    'User-Agent': 'MirageGuard-Alerts/0.2',
+    'X-MirageGuard-Event': session.classification,
+  };
+
+  if (config.webhookSecret) {
+    const ts = String(Math.floor(Date.now() / 1000));
+    const hex = await signWebhookPayload(config.webhookSecret, ts, body);
+    headers['X-MirageGuard-Timestamp'] = ts;
+    headers['X-MirageGuard-Signature'] = `sha256=${hex}`;
+  }
+
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 3000);
     const res = await fetch(config.webhookUrl, {
       method: 'POST',
-      headers: {
-        'Content-Type': isCef ? 'text/plain; charset=utf-8' : 'application/json',
-        'User-Agent': 'MirageGuard-Alerts/0.2',
-      },
+      headers,
       body,
       signal: controller.signal,
     });

@@ -2,16 +2,31 @@ import { serve } from '@hono/node-server';
 import {
   createMirageGuardApp,
   type FeedPolicy,
+  type StateStore,
   type WebhookFormat,
 } from '@mirageguard/core';
-import { createSelfHostedStore } from './sqlite-store.js';
+import { RedisStateStore } from './redis-store.js';
+import { createSelfHostedStore, SqliteStateStore } from './sqlite-store.js';
 
 const port = Number(process.env.PORT ?? '8080') || 8080;
 const host = process.env.HOST ?? '0.0.0.0';
 const adminPath = process.env.ADMIN_PATH ?? '/__mirage';
 const adminToken = process.env.ADMIN_TOKEN ?? 'mirage-dev-token';
+const siemApiToken = process.env.SIEM_API_TOKEN || undefined;
+const allowQueryTokenAuth = process.env.ALLOW_QUERY_TOKEN_AUTH !== 'false';
 const upstreamUrl = process.env.UPSTREAM_URL || undefined;
 const sqlitePath = process.env.SQLITE_PATH ?? './data/mirageguard.db';
+const redisUrl = process.env.REDIS_URL || undefined;
+const redisPrefix = process.env.REDIS_KEY_PREFIX ?? 'mirageguard:';
+const retentionDays = Math.max(1, Number(process.env.RETENTION_DAYS ?? '21') || 21);
+
+const trustProxyHeaders = process.env.TRUST_PROXY_HEADERS !== 'false';
+const clientIpHeader = process.env.CLIENT_IP_HEADER || undefined;
+const trustedProxyHops = Math.max(
+  1,
+  Number(process.env.TRUSTED_PROXY_HOPS ?? '1') || 1,
+);
+const structuredLogging = process.env.STRUCTURED_LOGS !== 'false';
 
 const feedPolicy: FeedPolicy =
   process.env.FEED_POLICY === 'block' || process.env.FEED_POLICY === 'off'
@@ -38,13 +53,69 @@ const cloudflareWaf =
       }
     : undefined;
 
-const { store, backend } = await createSelfHostedStore(sqlitePath);
+let store: StateStore;
+let backendLabel: string;
+let cleanupTimer: ReturnType<typeof setInterval> | null = null;
+
+if (redisUrl) {
+  const redisStore = new RedisStateStore(redisUrl, {
+    keyPrefix: redisPrefix,
+    ttlDays: retentionDays,
+  });
+  try {
+    await redisStore.ping();
+    store = redisStore;
+    backendLabel = `Redis HA (${retentionDays}d TTL, prefix=${redisPrefix})`;
+  } catch (err) {
+    redisStore.close();
+    console.error(
+      `[MirageGuard] Redis connection failed (${err instanceof Error ? err.message : String(err)}); falling back to local store.`,
+    );
+    const fallback = await createSelfHostedStore(sqlitePath);
+    store = fallback.store;
+    backendLabel =
+      fallback.backend === 'sqlite'
+        ? `SQLite (${sqlitePath}, ${retentionDays}d TTL)`
+        : 'In-Memory LRU';
+  }
+} else {
+  const selfHosted = await createSelfHostedStore(sqlitePath);
+  store = selfHosted.store;
+  backendLabel =
+    selfHosted.backend === 'sqlite'
+      ? `SQLite (${sqlitePath}, ${retentionDays}d TTL)`
+      : 'In-Memory LRU';
+}
+
+if (store instanceof SqliteStateStore) {
+  store.pruneExpired(retentionDays);
+  cleanupTimer = setInterval(
+    () => {
+      if (store instanceof SqliteStateStore) {
+        store.pruneExpired(retentionDays);
+      }
+    },
+    6 * 60 * 60 * 1000,
+  );
+  cleanupTimer.unref();
+}
 
 const { app } = createMirageGuardApp(
   {
     upstreamUrl,
     adminPath,
     adminToken,
+    siemApiToken,
+    allowQueryTokenAuth,
+    trustProxyHeaders,
+    clientIpHeader,
+    trustedProxyHops,
+    resolveClientIp: (_req, env) => {
+      const incoming = (env as { incoming?: { socket?: { remoteAddress?: string } } })
+        ?.incoming;
+      return incoming?.socket?.remoteAddress || undefined;
+    },
+    structuredLogging,
     decoyOrgName: process.env.DECOY_ORG_NAME ?? 'Acme Cloud Corp',
     injectBreadcrumbs: process.env.INJECT_BREADCRUMBS !== 'false',
     semanticCanary: process.env.SEMANTIC_CANARY !== 'false',
@@ -66,13 +137,14 @@ const { app } = createMirageGuardApp(
     alerts: {
       webhookUrl: process.env.WEBHOOK_URL || undefined,
       webhookFormat,
+      webhookSecret: process.env.WEBHOOK_SECRET || undefined,
       cloudflareWaf,
     },
   },
   store,
 );
 
-serve({ fetch: app.fetch, port, hostname: host }, () => {
+const server = serve({ fetch: app.fetch, port, hostname: host }, () => {
   const displayHost = host === '0.0.0.0' ? 'localhost' : host;
   console.log('');
   console.log('  __  __ _                      ____                     _ ');
@@ -83,12 +155,40 @@ serve({ fetch: app.fetch, port, hostname: host }, () => {
   console.log('                     |___/                                  ');
   console.log('');
   console.log(`  Mode:        ${upstreamUrl ? `Reverse Proxy -> ${upstreamUrl}` : 'Standalone Canary (Zero-Risk)'}`);
-  console.log(`  Storage:     ${backend === 'sqlite' ? `SQLite (${sqlitePath})` : 'In-Memory LRU'}`);
+  console.log(`  Storage:     ${backendLabel}`);
   console.log(`  Listening:   http://${displayHost}:${port}`);
   console.log(`  SOC Console: http://${displayHost}:${port}${adminPath}/dashboard`);
+  console.log(`  Prometheus:  http://${displayHost}:${port}${adminPath}/metrics`);
+  console.log(`  Probes:      http://${displayHost}:${port}/healthz | /readyz`);
+  console.log(
+    `  Client IP:   ${
+      trustProxyHeaders
+        ? clientIpHeader
+          ? `Header ${clientIpHeader}`
+          : `Proxy headers (hops=${trustedProxyHops})`
+        : 'Direct TCP socket'
+    }`,
+  );
+  console.log(`  SIEM Token:  ${siemApiToken ? 'Enabled (least-privilege read-only)' : 'Shared with ADMIN_TOKEN'}`);
+  console.log(`  JSON Logs:   ${structuredLogging ? 'Enabled (stdout)' : 'Disabled'}`);
   console.log(`  Feed Policy: ${feedPolicy}${process.env.FEED_URL ? ` (${process.env.FEED_URL})` : ' (local)'}`);
   if (cloudflareWaf) {
     console.log(`  Auto-WAF:    Enabled (Cloudflare ${cloudflareWaf.mode})`);
   }
   console.log('');
 });
+
+function gracefulShutdown(signal: string): void {
+  console.log(`[MirageGuard] Received ${signal}, shutting down gracefully...`);
+  if (cleanupTimer) clearInterval(cleanupTimer);
+  server.close(() => {
+    if ('close' in store && typeof store.close === 'function') {
+      store.close();
+    }
+    process.exit(0);
+  });
+  setTimeout(() => process.exit(0), 5000).unref();
+}
+
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));

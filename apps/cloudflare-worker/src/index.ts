@@ -19,6 +19,11 @@ export interface Env {
   UPSTREAM_URL?: string;
   ADMIN_PATH?: string;
   ADMIN_TOKEN?: string;
+  SIEM_API_TOKEN?: string;
+  ALLOW_QUERY_TOKEN_AUTH?: string;
+  CLIENT_IP_HEADER?: string;
+  TRUSTED_PROXY_HOPS?: string;
+  STRUCTURED_LOGS?: string;
   DECOY_ORG_NAME?: string;
   INJECT_BREADCRUMBS?: string;
   TARPIT_ENABLED?: string;
@@ -30,6 +35,7 @@ export interface Env {
   INSTANCE_ID?: string;
   WEBHOOK_URL?: string;
   WEBHOOK_FORMAT?: string;
+  WEBHOOK_SECRET?: string;
   CF_ACCOUNT_ID?: string;
   CF_WAF_API_TOKEN?: string;
   CF_WAF_MODE?: string;
@@ -93,6 +99,11 @@ export default {
         upstreamUrl: env.UPSTREAM_URL || undefined,
         adminPath: env.ADMIN_PATH || '/__mirage',
         adminToken: env.ADMIN_TOKEN || 'change-me-before-production',
+        siemApiToken: env.SIEM_API_TOKEN || undefined,
+        allowQueryTokenAuth: env.ALLOW_QUERY_TOKEN_AUTH !== 'false',
+        clientIpHeader: env.CLIENT_IP_HEADER || undefined,
+        trustedProxyHops: Number(env.TRUSTED_PROXY_HOPS ?? '1') || 1,
+        structuredLogging: env.STRUCTURED_LOGS === 'true',
         decoyOrgName: env.DECOY_ORG_NAME || 'Enterprise Cloud',
         injectBreadcrumbs: env.INJECT_BREADCRUMBS !== 'false',
         aiResponder: buildWorkersAiResponder(env),
@@ -110,6 +121,7 @@ export default {
         alerts: {
           webhookUrl: env.WEBHOOK_URL || undefined,
           webhookFormat,
+          webhookSecret: env.WEBHOOK_SECRET || undefined,
           cloudflareWaf,
         },
       },

@@ -4,6 +4,7 @@ import {
   dispatchAlertIfNeeded,
   enforceCloudflareWafIfConfigured,
   formatCefEvent,
+  signWebhookPayload,
 } from './engine/alerts.js';
 import {
   buildAnonymizedReport,
@@ -16,6 +17,7 @@ import {
   generateId,
 } from './engine/honeytokens.js';
 import { matchLurePath } from './engine/lures.js';
+import { formatPrometheusMetrics } from './engine/metrics.js';
 import { proxyToUpstream } from './engine/proxy.js';
 import { generateMirageResponse } from './engine/scenarios.js';
 import { updateSessionScore } from './engine/scoring.js';
@@ -23,6 +25,7 @@ import {
   applyTarpitDelay,
   computeTarpitDelayMs,
   estimateTokens,
+  getActiveTarpitCount,
 } from './engine/tarpit.js';
 import type { StateStore } from './storage/interface.js';
 import { MemoryStateStore } from './storage/memory.js';
@@ -31,14 +34,16 @@ import type {
   AttackerSession,
   MirageGuardConfig,
   PartialMirageGuardConfig,
+  StructuredLogEntry,
 } from './types.js';
 
 export * from './types.js';
 export * from './storage/interface.js';
 export * from './storage/memory.js';
-export { formatCefEvent } from './engine/alerts.js';
+export { formatCefEvent, signWebhookPayload } from './engine/alerts.js';
 export { buildAnonymizedReport, lookupCollectiveFeed } from './engine/feed.js';
 export { matchLurePath } from './engine/lures.js';
+export { formatPrometheusMetrics } from './engine/metrics.js';
 export { updateSessionScore } from './engine/scoring.js';
 
 const SESSION_COOKIE_NAME = 'mg_admin_session';
@@ -46,14 +51,28 @@ const SESSION_COOKIE_NAME = 'mg_admin_session';
 export function resolveConfig(
   input: PartialMirageGuardConfig = {},
 ): MirageGuardConfig {
+  const hops =
+    typeof input.trustedProxyHops === 'number' &&
+    Number.isFinite(input.trustedProxyHops) &&
+    input.trustedProxyHops >= 1
+      ? Math.floor(input.trustedProxyHops)
+      : 1;
+
   return {
     upstreamUrl: input.upstreamUrl,
     upstreamTimeoutMs: input.upstreamTimeoutMs ?? 10_000,
     adminPath: (input.adminPath ?? '/__mirage').replace(/\/+$/, ''),
     adminToken: input.adminToken ?? 'mirage-dev-token',
+    siemApiToken: input.siemApiToken || undefined,
+    allowQueryTokenAuth: input.allowQueryTokenAuth ?? true,
     injectBreadcrumbs: input.injectBreadcrumbs ?? true,
     semanticCanary: input.semanticCanary ?? true,
     trustProxyHeaders: input.trustProxyHeaders ?? true,
+    clientIpHeader: input.clientIpHeader?.trim() || undefined,
+    trustedProxyHops: hops,
+    resolveClientIp: input.resolveClientIp,
+    structuredLogging: input.structuredLogging ?? false,
+    onStructuredLog: input.onStructuredLog,
     decoyOrgName: input.decoyOrgName ?? 'Acme Cloud Corp',
     aiResponder: input.aiResponder,
     tarpit: {
@@ -75,6 +94,7 @@ export function resolveConfig(
     alerts: {
       webhookUrl: input.alerts?.webhookUrl,
       webhookFormat: input.alerts?.webhookFormat ?? 'generic',
+      webhookSecret: input.alerts?.webhookSecret || undefined,
       minClassification: input.alerts?.minClassification ?? 'CONFIRMED_AI_AGENT',
       cloudflareWaf: input.alerts?.cloudflareWaf,
     },
@@ -114,46 +134,127 @@ function getCookie(request: Request, name: string): string | null {
   return null;
 }
 
-function extractClientIp(request: Request, trustProxyHeaders: boolean): string {
-  if (trustProxyHeaders) {
+function normalizeIpAddress(raw: string): string {
+  const trimmed = raw.trim();
+  // Normalize IPv4-mapped IPv6 addresses (e.g. ::ffff:203.0.113.10 -> 203.0.113.10)
+  if (trimmed.toLowerCase().startsWith('::ffff:')) {
+    return trimmed.slice(7);
+  }
+  return trimmed;
+}
+
+/**
+ * Extracts the real client IP while defending against X-Forwarded-For spoofing:
+ * 1. When `clientIpHeader` is configured (e.g. True-Client-IP, X-Azure-ClientIP), uses it first.
+ * 2. When reading `X-Forwarded-For`, counts `trustedProxyHops` from the RIGHT so attacker-prepended
+ *    leftmost IPs cannot spoof identity behind NGINX, HAProxy, F5, AWS ALB, or Azure Front Door.
+ * 3. Falls back to runtime `resolveClientIp` (e.g. TCP socket remoteAddress) when not behind a proxy.
+ */
+export function extractClientIp(
+  request: Request,
+  config: Pick<
+    MirageGuardConfig,
+    'trustProxyHeaders' | 'clientIpHeader' | 'trustedProxyHops' | 'resolveClientIp'
+  >,
+  env?: unknown,
+): string {
+  if (config.trustProxyHeaders) {
+    if (config.clientIpHeader) {
+      const explicit = request.headers.get(config.clientIpHeader);
+      if (explicit) {
+        const parts = explicit
+          .split(',')
+          .map((p) => p.trim())
+          .filter(Boolean);
+        const last = parts[parts.length - 1];
+        if (last) {
+          return normalizeIpAddress(last);
+        }
+      }
+    }
+
     const cfIp = request.headers.get('cf-connecting-ip');
-    if (cfIp) return cfIp.trim();
+    if (cfIp?.trim()) return normalizeIpAddress(cfIp);
+
     const xff = request.headers.get('x-forwarded-for');
     if (xff) {
-      const first = xff.split(',')[0]?.trim();
-      if (first) return first;
+      const parts = xff
+        .split(',')
+        .map((p) => p.trim())
+        .filter(Boolean);
+      if (parts.length > 0) {
+        const hops = Math.max(1, config.trustedProxyHops || 1);
+        const idx = Math.max(0, parts.length - hops);
+        const chosen = parts[idx];
+        if (chosen) return normalizeIpAddress(chosen);
+      }
     }
+
     const realIp = request.headers.get('x-real-ip');
-    if (realIp) return realIp.trim();
+    if (realIp?.trim()) return normalizeIpAddress(realIp);
   }
+
+  const runtimeIp = config.resolveClientIp?.(request, env);
+  if (runtimeIp?.trim()) {
+    return normalizeIpAddress(runtimeIp);
+  }
+
   return '127.0.0.1';
 }
 
-async function isAuthorizedAdmin(
+type AdminAuthRole = 'admin' | 'siem' | 'none';
+
+async function resolveAdminAuth(
   request: Request,
-  adminToken: string,
-): Promise<{ authorized: boolean; viaQueryToken: boolean }> {
+  config: MirageGuardConfig,
+): Promise<{ role: AdminAuthRole; viaQueryToken: boolean }> {
   const url = new URL(request.url);
-  const queryToken = url.searchParams.get('token');
-  if (queryToken && constantTimeEqual(queryToken, adminToken)) {
-    return { authorized: true, viaQueryToken: true };
-  }
-  const headerToken = request.headers.get('x-mirage-token');
-  if (headerToken && constantTimeEqual(headerToken, adminToken)) {
-    return { authorized: true, viaQueryToken: false };
-  }
-  const auth = request.headers.get('authorization');
-  if (auth?.startsWith('Bearer ') && constantTimeEqual(auth.slice(7), adminToken)) {
-    return { authorized: true, viaQueryToken: false };
-  }
-  const cookieVal = getCookie(request, SESSION_COOKIE_NAME);
-  if (cookieVal) {
-    const expected = await deriveSessionCookieValue(adminToken);
-    if (constantTimeEqual(cookieVal, expected)) {
-      return { authorized: true, viaQueryToken: false };
+  if (config.allowQueryTokenAuth) {
+    const queryToken = url.searchParams.get('token');
+    if (queryToken && constantTimeEqual(queryToken, config.adminToken)) {
+      return { role: 'admin', viaQueryToken: true };
     }
   }
-  return { authorized: false, viaQueryToken: false };
+
+  const headerToken = request.headers.get('x-mirage-token');
+  const auth = request.headers.get('authorization');
+  const bearerToken = auth?.startsWith('Bearer ') ? auth.slice(7) : null;
+  const presented = headerToken || bearerToken;
+
+  if (presented) {
+    if (constantTimeEqual(presented, config.adminToken)) {
+      return { role: 'admin', viaQueryToken: false };
+    }
+    if (config.siemApiToken && constantTimeEqual(presented, config.siemApiToken)) {
+      return { role: 'siem', viaQueryToken: false };
+    }
+  }
+
+  const cookieVal = getCookie(request, SESSION_COOKIE_NAME);
+  if (cookieVal) {
+    const expected = await deriveSessionCookieValue(config.adminToken);
+    if (constantTimeEqual(cookieVal, expected)) {
+      return { role: 'admin', viaQueryToken: false };
+    }
+  }
+
+  return { role: 'none', viaQueryToken: false };
+}
+
+function emitStructuredLog(
+  config: MirageGuardConfig,
+  entry: StructuredLogEntry,
+): void {
+  if (config.onStructuredLog) {
+    try {
+      config.onStructuredLog(entry);
+    } catch {
+      // Never break request handling on log sink failure
+    }
+  }
+  if (config.structuredLogging) {
+    console.log(JSON.stringify(entry));
+  }
 }
 
 function buildAdminCookieHeader(
@@ -181,9 +282,10 @@ async function handleMirageInterception(
   req: Request,
   config: MirageGuardConfig,
   store: StateStore,
+  env?: unknown,
 ): Promise<Response | null> {
   const url = new URL(req.url);
-  const ip = extractClientIp(req, config.trustProxyHeaders);
+  const ip = extractClientIp(req, config, env);
   const userAgent = req.headers.get('user-agent') ?? 'unknown';
 
   await store.incrementMetrics({ totalRequests: 1 });
@@ -192,6 +294,25 @@ async function handleMirageInterception(
   const feedEntry = await lookupCollectiveFeed(ip, config.feed, store);
   if (feedEntry && feedEntry.tier === 2 && config.feed.policy === 'block') {
     await store.incrementMetrics({ feedBlockedRequests: 1 });
+    emitStructuredLog(config, {
+      timestamp: new Date().toISOString(),
+      service: 'mirageguard',
+      event_type: 'collective_block',
+      ip,
+      related_ips: [],
+      classification: 'CONFIRMED_AI_AGENT',
+      score: feedEntry.confidence,
+      method: req.method,
+      path: url.pathname + url.search,
+      status: 403,
+      scenario: 'collective_feed_block',
+      adaptive_chain: false,
+      honeytoken_matched: false,
+      cross_ip_pivot: false,
+      tarpit_ms: 0,
+      tokens_drained: 0,
+      signals: feedEntry.patterns,
+    });
     return new Response(
       JSON.stringify({
         error: 'forbidden',
@@ -418,6 +539,27 @@ async function handleMirageInterception(
     totalTarpitMs: tarpitMs,
   });
 
+  emitStructuredLog(config, {
+    timestamp: new Date(now).toISOString(),
+    service: 'mirageguard',
+    event_type: 'mirage_intercept',
+    ip,
+    related_ips: session.relatedIps,
+    session_id: session.id,
+    classification: session.classification,
+    score: session.score,
+    method: req.method,
+    path: url.pathname + url.search,
+    status: mirageRes.status,
+    scenario: scenarioName,
+    adaptive_chain: adaptiveChain,
+    honeytoken_matched: matchedTokenRecords.length > 0,
+    cross_ip_pivot: crossIpPivot,
+    tarpit_ms: tarpitMs,
+    tokens_drained: estTokens,
+    signals: session.signals,
+  });
+
   const responseHeaders = new Headers(mirageRes.headers ?? {});
   responseHeaders.set('Content-Type', mirageRes.contentType);
   responseHeaders.set('X-Request-Id', event.id);
@@ -438,7 +580,7 @@ export function createMirageGuardMiddleware(
 ): MiddlewareHandler {
   const config = resolveConfig(partialConfig);
   return async (c, next) => {
-    const intercepted = await handleMirageInterception(c.req.raw, config, store);
+    const intercepted = await handleMirageInterception(c.req.raw, config, store, c.env);
     if (intercepted) {
       return intercepted;
     }
@@ -457,6 +599,19 @@ export function createMirageGuardApp(
 ): { app: Hono; config: MirageGuardConfig; store: StateStore } {
   const config = resolveConfig(partialConfig);
   const app = new Hono();
+
+  // --- Kubernetes / Load-Balancer Liveness & Readiness Probes ---
+  const healthHandler = async (c: { json: (data: unknown, status?: 200) => Response }) => {
+    const metrics = await store.getMetrics();
+    return c.json({
+      status: 'ok',
+      service: 'mirageguard',
+      mode: config.upstreamUrl ? 'reverse-proxy' : 'standalone-canary',
+      uptimeSec: Math.max(0, Math.floor((Date.now() - metrics.startedAt) / 1000)),
+    });
+  };
+  app.get('/healthz', healthHandler);
+  app.get('/readyz', healthHandler);
 
   // --- Admin Login / Logout (HttpOnly SameSite=Strict cookie) ---
   app.post(`${config.adminPath}/login`, async (c) => {
@@ -491,21 +646,40 @@ export function createMirageGuardApp(
   });
 
   // --- Admin Dashboard & Telemetry API ---
+  const READ_ONLY_TELEMETRY_PATHS = new Set([
+    '/api/overview',
+    '/api/blocklist.txt',
+    '/api/events.cef',
+    '/api/reports.jsonl',
+    '/metrics',
+  ]);
+
   app.all(`${config.adminPath}/*`, async (c) => {
     const url = new URL(c.req.url);
     const subPath = url.pathname.slice(config.adminPath.length);
-    const auth = await isAuthorizedAdmin(c.req.raw, config.adminToken);
+    const auth = await resolveAdminAuth(c.req.raw, config);
 
-    if (!auth.authorized) {
+    if (auth.role === 'none') {
       if (subPath === '/dashboard' || subPath === '/') {
         return c.html(renderLoginHtml(config.adminPath), 401);
       }
       return c.json(
         {
           error: 'unauthorized',
-          hint: 'Authenticate via Authorization: Bearer <ADMIN_TOKEN>, X-Mirage-Token, or SOC login form.',
+          hint: 'Authenticate via Authorization: Bearer <ADMIN_TOKEN|SIEM_API_TOKEN>, X-Mirage-Token, or SOC login form.',
         },
         401,
+      );
+    }
+
+    // Enforce least-privilege RBAC: read-only SIEM tokens can ONLY access telemetry endpoints
+    if (auth.role === 'siem' && !READ_ONLY_TELEMETRY_PATHS.has(subPath)) {
+      return c.json(
+        {
+          error: 'forbidden',
+          message: 'SIEM read-only token cannot access admin UI or mutating endpoints.',
+        },
+        403,
       );
     }
 
@@ -527,6 +701,20 @@ export function createMirageGuardApp(
 
     if (subPath === '/dashboard' || subPath === '/') {
       return c.html(renderDashboardHtml(config.adminPath));
+    }
+
+    if (subPath === '/metrics') {
+      const [metrics, sessions] = await Promise.all([
+        store.getMetrics(),
+        store.listSessions(500),
+      ]);
+      return new Response(
+        formatPrometheusMetrics(metrics, sessions, getActiveTarpitCount()),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'text/plain; version=0.0.4; charset=utf-8' },
+        },
+      );
     }
 
     if (subPath === '/api/overview') {
@@ -627,7 +815,7 @@ export function createMirageGuardApp(
 
   // --- Core MirageGuard Protection Pipeline ---
   app.all('*', async (c) => {
-    const intercepted = await handleMirageInterception(c.req.raw, config, store);
+    const intercepted = await handleMirageInterception(c.req.raw, config, store, c.env);
     if (intercepted) {
       return intercepted;
     }

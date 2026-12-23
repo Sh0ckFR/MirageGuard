@@ -16,11 +16,13 @@ MirageGuard is designed for **zero-friction, high-trust enterprise deployment** 
   - Collective Threat Feed fetches (`feed.json`) are cached and fail-open if GitHub Pages is unreachable.
 - **Anti-DoS Tarpit Protection**: Active tarpit sleeps are strictly bounded by `maxConcurrentTarpits` (default `50`). Under connection floods, MirageGuard sheds artificial latency while keeping Mirage responses and detection active, preventing attackers from turning the tarpit into a self-DoS.
 
-## 3. Admin Console Hardening
+## 3. Admin Console, Client IP & Webhook Hardening
 
-- Constant-time token verification (`constantTimeEqual`).
-- Browser sessions authenticate into an **`HttpOnly; SameSite=Strict`** cookie (`Secure` on HTTPS). Query-string tokens (`?token=...`) are immediately upgraded to an `HttpOnly` cookie and stripped via redirect so secrets do not linger in browser history or referrers.
-- Always configure a high-entropy `ADMIN_TOKEN` (minimum 32 random characters) via `wrangler secret put ADMIN_TOKEN` or Docker secrets before exposing MirageGuard to the internet.
+- **Anti-Spoofing Client IP Extraction**: `X-Forwarded-For` is parsed right-to-left using `TRUSTED_PROXY_HOPS` (default `1`) so attackers cannot spoof identity via forged leftmost IPs behind NGINX, F5, HAProxy, AWS ALB, or Azure Front Door. Supports explicit CDN headers (`CLIENT_IP_HEADER`, e.g. `True-Client-IP`) and raw TCP socket fallback (`TRUST_PROXY_HEADERS="false"`).
+- **Least-Privilege SOC Auth**: Constant-time token verification (`constantTimeEqual`), `HttpOnly; SameSite=Strict` cookies (`Secure` on HTTPS), optional read-only `SIEM_API_TOKEN` restricted exclusively to telemetry/metrics endpoints, and `ALLOW_QUERY_TOKEN_AUTH="false"` to completely disable URL-token upgrades in strict production.
+- **Signed SOAR Webhooks**: Setting `WEBHOOK_SECRET` signs every outbound webhook payload with HMAC-SHA256 (`X-MirageGuard-Timestamp` + `X-MirageGuard-Signature: sha256=...`) to prevent replay and spoofing.
+- **Container & Kubernetes Hardening**: Official GHCR Docker images run as non-root `USER node`, compatible with OpenShift and Kubernetes `PodSecurity: restricted` (`readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`, `capabilities: drop: [ALL]`).
+- Always configure high-entropy secrets (minimum 32 random characters) via Kubernetes Secrets, `wrangler secret put`, or Docker secrets before exposing MirageGuard to the internet.
 
 ## 4. Anti-Poisoning & Anti-Sybil Collective Feed Controls
 

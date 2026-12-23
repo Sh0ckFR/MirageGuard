@@ -47,9 +47,32 @@ export interface CloudflareWafConfig {
 export interface AlertConfig {
   webhookUrl?: string;
   webhookFormat: WebhookFormat;
+  /** Optional shared secret to sign outgoing webhooks with HMAC-SHA256 (X-MirageGuard-Signature) */
+  webhookSecret?: string;
   minClassification: ThreatClassification;
   /** Optional Cloudflare WAF auto-remediation across the entire enterprise account */
   cloudflareWaf?: CloudflareWafConfig;
+}
+
+export interface StructuredLogEntry {
+  timestamp: string;
+  service: 'mirageguard';
+  event_type: 'mirage_intercept' | 'collective_block';
+  ip: string;
+  related_ips: string[];
+  session_id?: string;
+  classification: ThreatClassification;
+  score: number;
+  method: string;
+  path: string;
+  status: number;
+  scenario: string;
+  adaptive_chain: boolean;
+  honeytoken_matched: boolean;
+  cross_ip_pivot: boolean;
+  tarpit_ms: number;
+  tokens_drained: number;
+  signals: string[];
 }
 
 export interface AiMirageContext {
@@ -71,12 +94,26 @@ export interface MirageGuardConfig {
   adminPath: string;
   /** Token required to access dashboard & admin API */
   adminToken: string;
+  /** Optional read-only token for SIEM / Prometheus / blocklist ingestion only */
+  siemApiToken?: string;
+  /** Allow ?token=... query-string login upgrade (set false in strict enterprise prod) */
+  allowQueryTokenAuth: boolean;
   /** Inject invisible breadcrumbs into proxied HTML/robots.txt/headers */
   injectBreadcrumbs: boolean;
   /** Include subtle defensive verification markers inside fake artifacts */
   semanticCanary: boolean;
   /** Trust reverse proxy IP headers (CF-Connecting-IP, X-Forwarded-For, X-Real-IP) */
   trustProxyHeaders: boolean;
+  /** Explicit trusted client IP header (e.g. "True-Client-IP", "X-Azure-ClientIP") */
+  clientIpHeader?: string;
+  /** Number of trusted proxy hops appending to X-Forwarded-For (reads from right to prevent spoofing) */
+  trustedProxyHops: number;
+  /** Optional runtime callback to resolve raw TCP socket IP when not behind a trusted proxy */
+  resolveClientIp?: (request: Request, env?: unknown) => string | undefined;
+  /** Emit single-line structured JSON audit logs to stdout for Splunk/Elastic/Datadog */
+  structuredLogging: boolean;
+  /** Optional custom sink for structured audit log entries */
+  onStructuredLog?: (entry: StructuredLogEntry) => void;
   /** Custom brand name shown in decoy artifacts (generic by default) */
   decoyOrgName: string;
   /** Optional lightweight LLM responder (e.g. Cloudflare Workers AI free tier) for novel routes */

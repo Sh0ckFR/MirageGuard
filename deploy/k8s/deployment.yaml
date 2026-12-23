@@ -1,0 +1,163 @@
+# MirageGuard Enterprise Kubernetes Deployment (HA + PodSecurity: restricted)
+#
+# Prerequisites:
+#   kubectl create namespace mirageguard
+#   kubectl -n mirageguard create secret generic mirageguard-secrets \
+#     --from-literal=ADMIN_TOKEN="$(openssl rand -hex 32)" \
+#     --from-literal=SIEM_API_TOKEN="$(openssl rand -hex 32)" \
+#     --from-literal=WEBHOOK_SECRET="$(openssl rand -hex 32)" \
+#     --from-literal=REDIS_URL="redis://redis.mirageguard.svc.cluster.local:6379/0"
+#
+# Apply:
+#   kubectl apply -f deploy/k8s/deployment.yaml
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mirageguard
+  namespace: mirageguard
+  labels:
+    app.kubernetes.io/name: mirageguard
+    app.kubernetes.io/component: deception-proxy
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mirageguard
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mirageguard
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: "/__mirage/metrics"
+        prometheus.io/port: "8080"
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: mirageguard
+          image: ghcr.io/sh0ckfr/mirageguard:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          env:
+            - name: PORT
+              value: "8080"
+            - name: UPSTREAM_URL
+              value: ""
+            - name: DECOY_ORG_NAME
+              value: "Enterprise Cloud"
+            - name: ALLOW_QUERY_TOKEN_AUTH
+              value: "false"
+            - name: TRUST_PROXY_HEADERS
+              value: "true"
+            - name: TRUSTED_PROXY_HOPS
+              value: "1"
+            - name: STRUCTURED_LOGS
+              value: "true"
+            - name: TARPIT_ENABLED
+              value: "true"
+            - name: TARPIT_MAX_CONCURRENT
+              value: "50"
+            - name: FEED_URL
+              value: "https://sh0ckfr.github.io/MirageGuard/feed.json"
+            - name: FEED_POLICY
+              value: "mirage"
+            - name: FEED_REPORT_ENABLED
+              value: "false"
+            - name: RETENTION_DAYS
+              value: "21"
+            - name: ADMIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: mirageguard-secrets
+                  key: ADMIN_TOKEN
+            - name: SIEM_API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: mirageguard-secrets
+                  key: SIEM_API_TOKEN
+                  optional: true
+            - name: WEBHOOK_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: mirageguard-secrets
+                  key: WEBHOOK_SECRET
+                  optional: true
+            - name: REDIS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: mirageguard-secrets
+                  key: REDIS_URL
+                  optional: true
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp-data
+              mountPath: /app/data
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+      volumes:
+        - name: tmp-data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mirageguard
+  namespace: mirageguard
+  labels:
+    app.kubernetes.io/name: mirageguard
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: mirageguard
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mirageguard-default
+  namespace: mirageguard
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: mirageguard
+  policyTypes:
+    - Ingress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: 8080

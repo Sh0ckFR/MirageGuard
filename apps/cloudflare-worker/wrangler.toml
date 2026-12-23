@@ -23,14 +23,16 @@ INJECT_BREADCRUMBS = "true"
 AI_MIRAGE = "false"
 TARPIT_ENABLED = "true"
 TARPIT_MAX_DELAY_MS = "3000"
-# Collective 21-day TTL Threat Feed (point to your published GitHub Pages feed.json)
-FEED_URL = "https://sh0ckfr.com/MirageGuard/feed.json"
+# Collective 21-day TTL Threat Feed (hosted on GitHub Pages — zero personal domain dependency)
+FEED_URL = "https://sh0ckfr.github.io/MirageGuard/feed.json"
 # Options: "mirage" (recommended), "block" (Tier-2 403), or "off"
 FEED_POLICY = "mirage"
 # Opt-in anonymized sharing of confirmed AI agent IPs
 FEED_REPORT_ENABLED = "false"
 FEED_REPORT_URL = ""
 # Alerting: "generic" | "slack" | "discord" | "cef"
+# Optional HMAC signing: `wrangler secret put WEBHOOK_SECRET`
+# Optional least-privilege SIEM token: `wrangler secret put SIEM_API_TOKEN`
 WEBHOOK_FORMAT = "generic"
 # Optional Cloudflare Auto-WAF: set CF_ACCOUNT_ID + `wrangler secret put CF_WAF_API_TOKEN`
 CF_WAF_MODE = "managed_challenge"

@@ -60,6 +60,37 @@ export class SqliteStateStore implements StateStore {
     this.db.close();
   }
 
+  /**
+   * Purges sessions, orphaned IP mappings, and honeytokens older than `ttlDays`
+   * so long-running self-hosted SQLite deployments stay bounded in size.
+   */
+  pruneExpired(ttlDays = 21): { sessionsRemoved: number; honeytokensRemoved: number } {
+    const cutoff = Date.now() - Math.max(1, ttlDays) * 24 * 60 * 60 * 1000;
+    const expiredSessions = this.db
+      .prepare('SELECT id FROM sessions WHERE last_seen < ?')
+      .all(cutoff)
+      .filter((r): r is { id: string } => typeof r.id === 'string');
+
+    if (expiredSessions.length > 0) {
+      this.db.prepare('DELETE FROM sessions WHERE last_seen < ?').run(cutoff);
+      this.db
+        .prepare('DELETE FROM ip_index WHERE session_id NOT IN (SELECT id FROM sessions)')
+        .run();
+    }
+
+    const expiredTokens = this.db
+      .prepare('SELECT token FROM honeytokens WHERE issued_at < ?')
+      .all(cutoff);
+    if (expiredTokens.length > 0) {
+      this.db.prepare('DELETE FROM honeytokens WHERE issued_at < ?').run(cutoff);
+    }
+
+    return {
+      sessionsRemoved: expiredSessions.length,
+      honeytokensRemoved: expiredTokens.length,
+    };
+  }
+
   async getSessionByIp(ip: string): Promise<AttackerSession | null> {
     const row = this.db
       .prepare('SELECT session_id FROM ip_index WHERE ip = ?')

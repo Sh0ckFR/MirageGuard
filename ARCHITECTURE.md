@@ -6,8 +6,9 @@ MirageGuard is built around a **WinterCG-compliant single-core architecture** so
 
 | Topology | Entry Point | State Backend | Best For |
 | :--- | :--- | :--- | :--- |
+| **Kubernetes HA + Selective Canary** | `apps/docker-server` + `deploy/k8s` + `deploy/nginx` | Zero-dep **Redis HA** (`redis://` / `rediss://`, 21d TTL) | Large enterprises (F5, NGINX, Akamai, AWS ALB, OpenShift) with zero Cloudflare dependency |
+| **Self-Hosted Docker / Air-Gap** | `apps/docker-server` | Native `node:sqlite` (WAL + 21d auto-prune) | Single-node on-prem, sovereign VLANs, air-gapped networks |
 | **1-Click Edge (Cloudflare Workers)** | `apps/cloudflare-worker` | Cloudflare KV (21d TTL) | Instant 60s deployment on Cloudflare Free/Pro/Enterprise |
-| **Self-Hosted Docker / K8s** | `apps/docker-server` | Native `node:sqlite` (WAL) | On-prem, AWS, Azure, GCP, internal VLANs |
 | **3-Line Embedded Middleware** | `createMirageGuardMiddleware()` | In-Memory or custom `StateStore` | SaaS developers embedding protection directly into Hono/Edge apps |
 
 ## 2. Detection Model: The Offensive Turing Test
@@ -48,9 +49,9 @@ GitHub Pages Global CDN ($0 hosting)
    │  Polled every 15m by MirageGuard instances & firewalls (Cloudflare WAF, CrowdSec, Nginx, pfSense)
 ```
 
-## 5. SecOps Integrations
+## 5. SecOps & Enterprise Observability
 
-- **SOC Console**: Built-in dark-mode dashboard (`/__mirage/dashboard`) protected by `HttpOnly; SameSite=Strict` cookies.
-- **SIEM CEF**: `GET /__mirage/api/events.cef` and `WEBHOOK_FORMAT="cef"` emit ArcSight CEF events for Splunk, Wazuh, QRadar, Elastic, and Sentinel.
-- **ChatOps**: Native Slack & Discord webhook formatting.
-- **Cloudflare Auto-WAF**: Optional `CF_ACCOUNT_ID` + `CF_WAF_API_TOKEN` pushes account-wide IP Access rules (`managed_challenge` or `block`) immediately upon `CONFIRMED_AI_AGENT` detection.
+- **SOC Console & Least-Privilege RBAC**: Built-in dark-mode dashboard (`/__mirage/dashboard`) protected by `HttpOnly; SameSite=Strict` cookies, with optional separate read-only `SIEM_API_TOKEN` for automated telemetry scraping and `ALLOW_QUERY_TOKEN_AUTH="false"` lockout.
+- **Prometheus & Structured JSON Logs**: Native Prometheus exposition (`/__mirage/metrics`), Kubernetes liveness/readiness probes (`/healthz`, `/readyz`), and single-line JSON audit logs on `stdout` for Splunk, Elastic, Datadog, and FluentBit.
+- **SIEM CEF & HMAC-Signed SOAR Webhooks**: `GET /__mirage/api/events.cef` and `WEBHOOK_FORMAT="cef"` emit ArcSight CEF events; setting `WEBHOOK_SECRET` attaches verifiable HMAC-SHA256 headers (`X-MirageGuard-Signature`, `X-MirageGuard-Timestamp`) for Cortex XSOAR, Sentinel Playbooks, Tines, AWS WAF, or F5 automation.
+- **ChatOps & Optional Cloudflare Auto-WAF**: Native Slack & Discord webhook formatting, plus optional `CF_ACCOUNT_ID` + `CF_WAF_API_TOKEN` account-wide IP Access rules.
