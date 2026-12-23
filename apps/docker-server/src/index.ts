@@ -117,6 +117,7 @@ const { app } = createMirageGuardApp(
     },
     structuredLogging,
     decoyOrgName: process.env.DECOY_ORG_NAME ?? 'Acme Cloud Corp',
+    decoyKeyPrefix: process.env.DECOY_KEY_PREFIX || undefined,
     injectBreadcrumbs: process.env.INJECT_BREADCRUMBS !== 'false',
     semanticCanary: process.env.SEMANTIC_CANARY !== 'false',
     tarpit: {

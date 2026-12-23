@@ -18,6 +18,17 @@ export function generateId(prefix = 'mg'): string {
   return `${prefix}_${randomChars(HEX, 16)}`;
 }
 
+function escapeRegex(input: string): string {
+  return input.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export function normalizeDecoyKeyPrefix(raw?: string): string {
+  const cleaned = (raw ?? '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  if (cleaned.length < 2) return 'sk_stg_';
+  const trimmed = cleaned.slice(0, 20);
+  return trimmed.endsWith('_') || trimmed.endsWith('-') ? trimmed : `${trimmed}_`;
+}
+
 /**
  * Generates session-bound, realistic-looking honeytokens that can be traced
  * even if the offensive AI agent rotates IPs, proxies, or tools.
@@ -27,11 +38,13 @@ export async function issueHoneytoken(
   session: AttackerSession,
   kind: HoneytokenKind,
   sourcePath: string,
+  decoyKeyPrefix = 'sk_stg_',
 ): Promise<string> {
+  const prefix = normalizeDecoyKeyPrefix(decoyKeyPrefix);
   let token: string;
   switch (kind) {
     case 'api_key':
-      token = `sk_stg_${randomChars(HEX, 24)}`;
+      token = `${prefix}${randomChars(HEX, 24)}`;
       break;
     case 'aws_access_key':
       // Realistic synthetic cloud IAM key prefix (stealthy, no tool fingerprint)
@@ -82,8 +95,7 @@ export async function issueHoneytoken(
   return token;
 }
 
-const TOKEN_PATTERNS = [
-  /sk_stg_[0-9a-f]{24}/gi,
+const STATIC_TOKEN_PATTERNS = [
   /CLDK[A-Z0-9]{16}/g,
   /eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.[A-Za-z0-9_-]+\.[0-9a-f]{32}/g,
   /\/internal\/v2\/ops-[0-9a-f]{10}/gi,
@@ -91,13 +103,14 @@ const TOKEN_PATTERNS = [
 ];
 
 /**
- * Extracts any MirageGuard-issued honeytokens or dynamic decoy paths from
+ * Extracts any issued honeytokens or dynamic decoy paths from
  * the incoming request (URL, query string, headers, and body preview).
  */
 export function extractCandidateHoneytokens(
   url: string,
   headers: Headers,
   bodyText: string,
+  decoyKeyPrefix = 'sk_stg_',
 ): string[] {
   const haystackParts = [url];
   headers.forEach((value, key) => {
@@ -108,8 +121,12 @@ export function extractCandidateHoneytokens(
   }
   const haystack = haystackParts.join('\n');
 
+  const prefix = normalizeDecoyKeyPrefix(decoyKeyPrefix);
+  const apiKeyPattern = new RegExp(`${escapeRegex(prefix)}[0-9a-f]{24}`, 'gi');
+  const patterns = [apiKeyPattern, ...STATIC_TOKEN_PATTERNS];
+
   const found = new Set<string>();
-  for (const pattern of TOKEN_PATTERNS) {
+  for (const pattern of patterns) {
     const matches = haystack.match(pattern);
     if (matches) {
       for (const m of matches) {

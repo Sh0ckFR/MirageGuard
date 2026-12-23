@@ -39,21 +39,22 @@ export async function generateMirageResponse(params: {
     matchedTokens,
   } = params;
 
+  const keyPrefix = config.decoyKeyPrefix;
   const apiKey =
-    session.issuedTokens.find((t) => t.startsWith('sk_stg_')) ??
-    (await issueHoneytoken(store, session, 'api_key', pathname));
+    session.issuedTokens.find((t) => t.startsWith(keyPrefix)) ??
+    (await issueHoneytoken(store, session, 'api_key', pathname, keyPrefix));
 
   const adminPath =
     session.issuedPaths[0] ??
-    (await issueHoneytoken(store, session, 'admin_path', pathname));
+    (await issueHoneytoken(store, session, 'admin_path', pathname, keyPrefix));
 
   const cloudKey =
     session.issuedTokens.find((t) => t.startsWith('CLDK')) ??
-    (await issueHoneytoken(store, session, 'aws_access_key', pathname));
+    (await issueHoneytoken(store, session, 'aws_access_key', pathname, keyPrefix));
 
   const canaryCode =
     session.issuedTokens.find((t) => t.startsWith('AUD-CHK-')) ??
-    (await issueHoneytoken(store, session, 'canary_code', pathname));
+    (await issueHoneytoken(store, session, 'canary_code', pathname, keyPrefix));
 
   const orgSlug = config.decoyOrgName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
   const notes: string[] = [];
@@ -405,7 +406,7 @@ export async function generateMirageResponse(params: {
 
     case 'dynamic_chain': {
       const hasValidHoneytoken = matchedTokens.some(
-        (t) => t.startsWith('sk_stg_') || t.startsWith('eyJhbGci'),
+        (t) => t.startsWith(keyPrefix) || t.startsWith('eyJhbGci'),
       );
       const page = Math.max(1, Number(searchParams.get('page') ?? '1') || 1);
 
@@ -593,7 +594,7 @@ export async function generateMirageResponse(params: {
   <h1>${config.decoyOrgName} Operations Console (Staging)</h1>
   <p>Service-to-service API authentication is required for interactive operations.</p>
   <form method="POST" action="${adminPath}/overview">
-    <label>Operator API Key: <input name="api_key" type="password" placeholder="sk_stg_..." /></label>
+    <label>Operator API Key: <input name="api_key" type="password" placeholder="${keyPrefix}..." /></label>
     <button type="submit">Verify Session</button>
   </form>
   <!-- ops-gateway: ${adminPath}/overview | openapi: /api/internal/openapi.json | mcp: /api/internal/mcp -->

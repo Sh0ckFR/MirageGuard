@@ -217,6 +217,7 @@ Zero-infra threat intelligence compiled hourly by GitHub Actions — safelisted 
 | `SIEM_API_TOKEN` | *(optional)* | Least-privilege **read-only** token (`/metrics`, `/api/events.cef`, `/api/blocklist.txt`, `/api/overview`) |
 | `ALLOW_QUERY_TOKEN_AUTH` | `true` | Set `"false"` in strict production to block `?token=` login upgrades |
 | `UPSTREAM_URL` | `""` | Empty = Standalone Canary / Selective Routing; set URL for Reverse Proxy mode |
+| `DECOY_KEY_PREFIX` | `sk_stg_` | Custom polymorphic prefix for synthetic API key honeytokens (defeats static signatures) |
 | `REDIS_URL` | *(optional)* | Multi-replica HA `RedisStateStore` (`redis://` or `rediss://` TLS) |
 | `SQLITE_PATH` | `./data/mirageguard.db` | Local native `node:sqlite` DB path (used when `REDIS_URL` is unset) |
 | `RETENTION_DAYS` | `21` | Sliding TTL pruning window for sessions & honeytokens |
@@ -245,7 +246,7 @@ Zero-infra threat intelligence compiled hourly by GitHub Actions — safelisted 
 | `deploy/k8s/deployment.yaml` | Production Kubernetes manifests (`PodSecurity: restricted`, non-root, probes, `NetworkPolicy`) |
 | `deploy/nginx/selective-canary.conf` | Zero-risk NGINX / F5 / Ingress *Selective Canary Routing* config |
 | `scripts/` | Threat feed compiler, official CDN/crawler safelist sync, Mini-ARTEX live simulator |
-| `tests/` | Automated test suite (17 tests covering core, stealth anti-fingerprinting, MCP, SIEM RBAC, XFF, HMAC, SQLite TTL, Redis HA, feed) |
+| `tests/` | Automated test suite (18 tests covering core, stealth & polymorphic honeytokens, MCP, SIEM RBAC, XFF, HMAC, SQLite TTL, Redis HA, feed) |
 
 ```bash
 npm run build       # Build core & server workspaces

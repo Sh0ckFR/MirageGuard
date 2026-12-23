@@ -116,6 +116,8 @@ export interface MirageGuardConfig {
   onStructuredLog?: (entry: StructuredLogEntry) => void;
   /** Custom brand name shown in decoy artifacts (generic by default) */
   decoyOrgName: string;
+  /** Custom polymorphic prefix for synthetic API key honeytokens (default: "sk_stg_") */
+  decoyKeyPrefix: string;
   /** Optional lightweight LLM responder (e.g. Cloudflare Workers AI free tier) for novel routes */
   aiResponder?: AiResponderFn;
   tarpit: TarpitConfig;

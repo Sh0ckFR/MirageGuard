@@ -530,3 +530,42 @@ test('stealth anti-fingerprinting: no decoy, health, or block response leaks Mir
     );
   }
 });
+
+test('polymorphic decoyKeyPrefix customizes honeytoken format per enterprise and tracks cross-IP pivot', async () => {
+  const store = new MemoryStateStore();
+  const { app } = createMirageGuardApp(
+    {
+      decoyKeyPrefix: 'acme_prod',
+      tarpit: { enabled: false },
+    },
+    store,
+  );
+
+  const envRes = await app.fetch(
+    new Request('http://acme.test/.env.bak', {
+      headers: { 'X-Forwarded-For': '203.0.113.31' },
+    }),
+  );
+  const envText = await envRes.text();
+  const apiKey = envText.match(/INTERNAL_SERVICE_API_KEY=([^\r\n]+)/)?.[1]?.trim();
+  assert.ok(apiKey && apiKey.startsWith('acme_prod_'), `expected acme_prod_ prefix, got ${apiKey}`);
+  assert.equal(envText.includes('sk_stg_'), false);
+
+  await new Promise((r) => setTimeout(r, 110));
+
+  // Attacker rotates IP and uses the enterprise-specific honeytoken
+  const followRes = await app.fetch(
+    new Request('http://acme.test/api/internal/openapi.json', {
+      headers: {
+        'X-Forwarded-For': '203.0.113.32',
+        'X-Api-Key': apiKey,
+      },
+    }),
+  );
+  assert.equal(followRes.status, 200);
+
+  const session = await store.getSessionByIp('203.0.113.31');
+  assert.ok(session);
+  assert.equal(session.classification, 'CONFIRMED_AI_AGENT');
+  assert.ok(session.relatedIps.includes('203.0.113.32'));
+});

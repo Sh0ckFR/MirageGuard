@@ -15,6 +15,7 @@ import {
 import {
   extractCandidateHoneytokens,
   generateId,
+  normalizeDecoyKeyPrefix,
 } from './engine/honeytokens.js';
 import { matchLurePath } from './engine/lures.js';
 import { formatPrometheusMetrics } from './engine/metrics.js';
@@ -74,6 +75,7 @@ export function resolveConfig(
     structuredLogging: input.structuredLogging ?? false,
     onStructuredLog: input.onStructuredLog,
     decoyOrgName: input.decoyOrgName ?? 'Acme Cloud Corp',
+    decoyKeyPrefix: normalizeDecoyKeyPrefix(input.decoyKeyPrefix),
     aiResponder: input.aiResponder,
     tarpit: {
       enabled: input.tarpit?.enabled ?? true,
@@ -325,7 +327,12 @@ async function handleMirageInterception(
 
   // 2. Match lure path & extract honeytokens from URL/headers (and body only when relevant)
   const lure = matchLurePath(url.pathname);
-  let candidateTokens = extractCandidateHoneytokens(req.url, req.headers, '');
+  let candidateTokens = extractCandidateHoneytokens(
+    req.url,
+    req.headers,
+    '',
+    config.decoyKeyPrefix,
+  );
   let requestBodyText = '';
 
   const existingIpSession = await store.getSessionByIp(ip);
@@ -337,6 +344,7 @@ async function handleMirageInterception(
           req.url,
           req.headers,
           requestBodyText,
+          config.decoyKeyPrefix,
         );
         candidateTokens = Array.from(new Set([...candidateTokens, ...bodyTokens]));
       }
