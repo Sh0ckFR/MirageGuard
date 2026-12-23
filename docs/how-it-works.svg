@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 576" width="920" height="576" role="img" aria-label="How MirageGuard Works: Offensive Turing Test Architecture">
+  <defs>
+    <marker id="arrow-slate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#94a3b8"/>
+    </marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#22c55e"/>
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#60a5fa"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#f59e0b"/>
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#ef4444"/>
+    </marker>
+    <marker id="arrow-purple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#c084fc"/>
+    </marker>
+    <marker id="arrow-cyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#38bdf8"/>
+    </marker>
+    <marker id="arrow-emerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#34d399"/>
+    </marker>
+    <style>
+      .t-title { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 14px; font-weight: 700; }
+      .t-sub   { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 11.5px; font-weight: 400; }
+      .t-mono  { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; font-weight: 500; }
+      .t-edge  { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 11.5px; font-weight: 600; }
+    </style>
+  </defs>
+
+  <!-- Canvas -->
+  <rect x="1" y="1" width="918" height="574" rx="16" fill="#0b1120" stroke="#1e293b" stroke-width="2"/>
+
+  <!-- 1. Incoming HTTP Request -->
+  <rect x="335" y="24" width="250" height="44" rx="22" fill="#0f172a" stroke="#38bdf8" stroke-width="2"/>
+  <text x="460" y="51" text-anchor="middle" fill="#f8fafc" class="t-title">Incoming HTTP Request</text>
+
+  <!-- Arrow: Request -> Decision 1 -->
+  <line x1="460" y1="68" x2="460" y2="98" stroke="#94a3b8" stroke-width="1.8" marker-end="url(#arrow-slate)"/>
+
+  <!-- 2. Decision 1: Decoy Surface -->
+  <rect x="210" y="102" width="500" height="56" rx="12" fill="#1e293b" stroke="#64748b" stroke-width="1.6"/>
+  <text x="460" y="125" text-anchor="middle" fill="#f8fafc" class="t-title">Does Request Hit a Decoy Surface?</text>
+  <text x="460" y="145" text-anchor="middle" fill="#94a3b8" class="t-mono">/.env.bak  ·  /api/internal/mcp  ·  /.well-known/agent.json  ·  OpenAPI</text>
+
+  <!-- Branch Left: Normal Route -> Legitimate User -->
+  <path d="M 210 130 L 145 130 L 145 196" fill="none" stroke="#22c55e" stroke-width="1.8" marker-end="url(#arrow-green)"/>
+  <rect x="78" y="154" width="134" height="22" rx="6" fill="#052e16" stroke="#166534" stroke-width="1"/>
+  <text x="145" y="169" text-anchor="middle" fill="#4ade80" class="t-edge">No · Normal route</text>
+
+  <rect x="30" y="200" width="230" height="72" rx="12" fill="#052e16" stroke="#22c55e" stroke-width="2"/>
+  <text x="145" y="227" text-anchor="middle" fill="#dcfce7" class="t-title">Legitimate User</text>
+  <text x="145" y="246" text-anchor="middle" fill="#86efac" class="t-sub">Pass-through to origin</text>
+  <text x="145" y="262" text-anchor="middle" fill="#86efac" class="t-sub">Zero friction · Fail-open</text>
+
+  <!-- Branch Right: Decoy Hit -> Serve Stealth Honeytoken -->
+  <line x1="560" y1="158" x2="560" y2="196" stroke="#60a5fa" stroke-width="1.8" marker-end="url(#arrow-blue)"/>
+  <text x="574" y="181" text-anchor="start" fill="#60a5fa" class="t-edge">Yes · Decoy hit</text>
+
+  <rect x="405" y="200" width="310" height="66" rx="12" fill="#172554" stroke="#60a5fa" stroke-width="2"/>
+  <text x="560" y="226" text-anchor="middle" fill="#dbeafe" class="t-title">Serve Stealth Honeytoken</text>
+  <text x="560" y="247" text-anchor="middle" fill="#93c5fd" class="t-sub">Session-unique secret &amp; dynamic path</text>
+
+  <!-- Arrow: Honeytoken -> Offensive Turing Test -->
+  <line x1="560" y1="266" x2="560" y2="294" stroke="#94a3b8" stroke-width="1.8" marker-end="url(#arrow-slate)"/>
+
+  <!-- 3. Decision 2: Offensive Turing Test -->
+  <rect x="375" y="298" width="370" height="56" rx="12" fill="#1e293b" stroke="#a78bfa" stroke-width="1.6"/>
+  <text x="560" y="321" text-anchor="middle" fill="#f8fafc" class="t-title">Offensive Turing Test</text>
+  <text x="560" y="341" text-anchor="middle" fill="#cbd5e1" class="t-sub">Parses &amp; chains stolen secret at machine speed?</text>
+
+  <!-- Branch Left: Moves On -> BASIC_SCANNER -->
+  <path d="M 375 326 L 145 326 L 145 364" fill="none" stroke="#f59e0b" stroke-width="1.8" marker-end="url(#arrow-amber)"/>
+  <rect x="208" y="314" width="114" height="22" rx="6" fill="#451a03" stroke="#92400e" stroke-width="1"/>
+  <text x="265" y="329" text-anchor="middle" fill="#fbbf24" class="t-edge">No · Moves on</text>
+
+  <rect x="30" y="368" width="230" height="72" rx="12" fill="#451a03" stroke="#f59e0b" stroke-width="2"/>
+  <text x="145" y="395" text-anchor="middle" fill="#fef3c7" class="t-title">BASIC_SCANNER</text>
+  <text x="145" y="414" text-anchor="middle" fill="#fcd34d" class="t-sub">Blind probe (Shodan, Nuclei)</text>
+  <text x="145" y="430" text-anchor="middle" fill="#fcd34d" class="t-sub">Logged quietly · No alert fatigue</text>
+
+  <!-- Branch Down: Confirmed AI Agent -->
+  <line x1="560" y1="354" x2="560" y2="390" stroke="#ef4444" stroke-width="1.8" marker-end="url(#arrow-red)"/>
+  <text x="574" y="376" text-anchor="start" fill="#f87171" class="t-edge">Yes · Reuses token, pivots IP, or calls MCP</text>
+
+  <rect x="415" y="394" width="290" height="46" rx="12" fill="#450a0a" stroke="#ef4444" stroke-width="2"/>
+  <text x="560" y="422" text-anchor="middle" fill="#fee2e2" class="t-title">CONFIRMED_AI_AGENT</text>
+
+  <!-- Fan-out to 3 Defensive Actions -->
+  <line x1="560" y1="440" x2="560" y2="464" stroke="#94a3b8" stroke-width="1.6"/>
+  <path d="M 560 464 L 170 464 L 170 486" fill="none" stroke="#c084fc" stroke-width="1.8" marker-end="url(#arrow-purple)"/>
+  <path d="M 560 464 L 460 464 L 460 486" fill="none" stroke="#38bdf8" stroke-width="1.8" marker-end="url(#arrow-cyan)"/>
+  <path d="M 560 464 L 750 464 L 750 486" fill="none" stroke="#34d399" stroke-width="1.8" stroke-dasharray="5,4" marker-end="url(#arrow-emerald)"/>
+
+  <!-- Action 1: Mirage Labyrinth + Tarpit -->
+  <rect x="35" y="490" width="270" height="64" rx="12" fill="#2e1065" stroke="#c084fc" stroke-width="1.8"/>
+  <text x="170" y="516" text-anchor="middle" fill="#f3e8ff" class="t-title">Mirage Labyrinth + Tarpit</text>
+  <text x="170" y="536" text-anchor="middle" fill="#d8b4fe" class="t-sub">Coherent decoys · Anti-DoS token drain</text>
+
+  <!-- Action 2: SOC / SIEM / SOAR -->
+  <rect x="325" y="490" width="270" height="64" rx="12" fill="#0c4a6e" stroke="#38bdf8" stroke-width="1.8"/>
+  <text x="460" y="516" text-anchor="middle" fill="#e0f2fe" class="t-title">SOC · SIEM · SOAR</text>
+  <text x="460" y="536" text-anchor="middle" fill="#7dd3fc" class="t-sub">Prometheus · JSON · CEF · HMAC · WAF</text>
+
+  <!-- Action 3: Collective Threat Feed -->
+  <rect x="615" y="490" width="270" height="64" rx="12" fill="#064e3b" stroke="#34d399" stroke-width="1.8" stroke-dasharray="6,4"/>
+  <text x="750" y="516" text-anchor="middle" fill="#d1fae5" class="t-title">Collective Threat Feed</text>
+  <text x="750" y="536" text-anchor="middle" fill="#6ee7b7" class="t-sub">Opt-in anonymized · 21d TTL · Anti-Sybil</text>
+</svg>

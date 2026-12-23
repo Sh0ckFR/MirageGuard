@@ -32,38 +32,9 @@ Open-source active deception proxy, honeytoken engine, and collective threat fee
 
 ## How It Works
 
-```mermaid
-flowchart TD
-    IN(["Incoming Request"]) --> ROUTE{"Normal route or decoy?"}
-
-    ROUTE -->|"Normal route"| USER["Legitimate User\nPass-through to origin · Zero friction"]
-    ROUTE -->|"Decoy hit\n/.env.bak · /mcp · /openapi.json"| DECOY["Serve Session-Unique Honeytoken\n& Dynamic Internal Path"]
-
-    DECOY --> TEST{"Offensive Turing Test\nParses & chains at machine speed?"}
-
-    TEST -->|"No · Moves on"| SCAN["BASIC_SCANNER\nLogged quietly · No alert fatigue"]
-    TEST -->|"Yes · Reuses token,\npivots IP, or calls MCP"| AGENT["CONFIRMED_AI_AGENT"]
-
-    AGENT --> TRAP["Stateful Mirage Labyrinth\n+ Anti-DoS Tarpit"]
-    AGENT --> SOC["SOC · Prometheus · CEF\nHMAC SOAR · Auto-WAF"]
-    AGENT -.->|"Opt-in anonymized"| FEED["Collective Threat Feed\n21-Day TTL · Anti-Sybil"]
-
-    classDef entry fill:#0f172a,stroke:#38bdf8,stroke-width:2px,color:#f8fafc
-    classDef decision fill:#1e293b,stroke:#94a3b8,stroke-width:1.5px,color:#f8fafc
-    classDef ok fill:#052e16,stroke:#22c55e,stroke-width:2px,color:#dcfce7
-    classDef decoy fill:#172554,stroke:#60a5fa,stroke-width:2px,color:#dbeafe
-    classDef warn fill:#451a03,stroke:#f59e0b,stroke-width:2px,color:#fef3c7
-    classDef danger fill:#450a0a,stroke:#ef4444,stroke-width:2px,color:#fee2e2
-    classDef action fill:#1e1b4b,stroke:#818cf8,stroke-width:1.5px,color:#e0e7ff
-
-    class IN entry
-    class ROUTE,TEST decision
-    class USER ok
-    class DECOY decoy
-    class SCAN warn
-    class AGENT danger
-    class TRAP,SOC,FEED action
-```
+<p align="center">
+  <img src="docs/how-it-works.svg" alt="How MirageGuard Works — Offensive Turing Test Architecture" width="100%" />
+</p>
 
 | Visitor | Behavior | Classification | Action |
 | :--- | :--- | :--- | :--- |
