@@ -68,7 +68,10 @@ jobs:
         run: |
           git config user.name "mirageguard-bot"
           git config user.email "bot@mirageguard.local"
-          git add feed/reports.jsonl feed/official-safelist.json feed/dist/
+          git add feed/reports.jsonl
+          if [ -f feed/official-safelist.json ]; then
+            git add feed/official-safelist.json
+          fi
           if ! git diff --cached --quiet; then
             git commit -m "chore(feed): refresh collective AI-agent threat feed (21d TTL)"
             git push

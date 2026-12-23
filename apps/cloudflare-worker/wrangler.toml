@@ -24,7 +24,7 @@ AI_MIRAGE = "false"
 TARPIT_ENABLED = "true"
 TARPIT_MAX_DELAY_MS = "3000"
 # Collective 21-day TTL Threat Feed (point to your published GitHub Pages feed.json)
-FEED_URL = ""
+FEED_URL = "https://sh0ckfr.github.io/MirageGuard/feed.json"
 # Options: "mirage" (recommended), "block" (Tier-2 403), or "off"
 FEED_POLICY = "mirage"
 # Opt-in anonymized sharing of confirmed AI agent IPs

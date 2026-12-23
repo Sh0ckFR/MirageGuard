@@ -4,7 +4,7 @@
 
 > **1-click enterprise activation. Zero backend infrastructure to host. 100% sovereign (your traffic never leaves your own Cloudflare account or Docker host).**
 
-[![Deploy to Cloudflare Workers](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/YOUR_ORG/MirageGuard/tree/main/apps/cloudflare-worker)
+[![Deploy to Cloudflare Workers](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Sh0ckFR/MirageGuard/tree/main/apps/cloudflare-worker)
 
 ---
 

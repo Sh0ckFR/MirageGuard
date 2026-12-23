@@ -453,7 +453,7 @@ function main() {
 
   const ttlDays = Number(process.env.TTL_DAYS ?? 21);
   const tier2MinReporters = Number(process.env.TIER2_MIN_REPORTERS ?? 2);
-  const repoSlug = process.env.GITHUB_REPOSITORY || 'YOUR_ORG/MirageGuard';
+  const repoSlug = process.env.GITHUB_REPOSITORY || 'Sh0ckFR/MirageGuard';
 
   const { feed, blocklistTxt, stats } = compileThreatFeed(reports, mergedSafelist, {
     ttlDays,

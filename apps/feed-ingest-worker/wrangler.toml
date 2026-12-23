@@ -4,7 +4,7 @@ compatibility_date = "2026-01-01"
 
 [vars]
 # Replace with your GitHub repository ("owner/repo")
-GITHUB_REPO = "YOUR_ORG/MirageGuard"
+GITHUB_REPO = "Sh0ckFR/MirageGuard"
 
 # Set secrets via Wrangler CLI:
 #   wrangler secret put GITHUB_DISPATCH_TOKEN
