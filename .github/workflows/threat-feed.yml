@@ -1,0 +1,84 @@
+name: Collective Threat Feed (21-Day TTL)
+
+on:
+  schedule:
+    # Rebuild every hour to auto-expire IPs past the 21-day sliding TTL
+    - cron: '0 * * * *'
+  workflow_dispatch:
+  repository_dispatch:
+    types: [mirageguard_report]
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: mirageguard-threat-feed
+  cancel-in-progress: false
+
+jobs:
+  update-and-publish-feed:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Refresh official CDN & crawler safelist (Cloudflare, Googlebot, Bingbot)
+        run: node scripts/refresh-official-safelist.mjs
+
+      - name: Append incoming anonymized report (if dispatched)
+        if: github.event_name == 'repository_dispatch'
+        env:
+          REPORT_JSON: ${{ toJson(github.event.client_payload) }}
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const payload = JSON.parse(process.env.REPORT_JSON || "{}");
+            if (payload && typeof payload.ip === "string" && payload.confidence >= 75) {
+              const sanitized = {
+                ip: String(payload.ip).trim(),
+                confidence: Number(payload.confidence),
+                classification: String(payload.classification || "CONFIRMED_AI_AGENT"),
+                patterns: Array.isArray(payload.patterns) ? payload.patterns.slice(0, 8) : [],
+                adaptiveChains: Number(payload.adaptiveChains || 0),
+                honeytokenReuses: Number(payload.honeytokenReuses || 0),
+                reporterInstanceId: String(payload.reporterInstanceId || "anonymous").slice(0, 64),
+                reporterSourceHash: typeof payload.reporterSourceHash === "string" ? payload.reporterSourceHash.slice(0, 64) : undefined,
+                observedAt: new Date().toISOString()
+              };
+              fs.appendFileSync("feed/reports.jsonl", JSON.stringify(sanitized) + "\n", "utf8");
+            }
+          '
+
+      - name: Build feed with anti-poisoning safelist, anti-Sybil consensus & 21-day TTL
+        env:
+          TTL_DAYS: '21'
+          TIER2_MIN_REPORTERS: '2'
+          PRUNE_REPORTS: 'true'
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: node scripts/build-threat-feed.mjs
+
+      - name: Commit updated feed artifacts
+        run: |
+          git config user.name "mirageguard-bot"
+          git config user.email "bot@mirageguard.local"
+          git add feed/reports.jsonl feed/official-safelist.json feed/dist/
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(feed): refresh collective AI-agent threat feed (21d TTL)"
+            git push
+          fi
+
+      - name: Upload GitHub Pages artifact (Portal + feed.json + blocklist.txt)
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: feed/dist
+
+      - name: Deploy Portal & Threat Feed to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

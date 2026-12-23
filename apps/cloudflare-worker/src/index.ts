@@ -1,0 +1,121 @@
+import {
+  createMirageGuardApp,
+  MemoryStateStore,
+  type AiResponderFn,
+  type FeedPolicy,
+  type WebhookFormat,
+} from '@mirageguard/core';
+import { CloudflareKvStateStore } from './kv-store.js';
+
+interface WorkersAiBinding {
+  run(model: string, input: Record<string, unknown>): Promise<{ response?: string }>;
+}
+
+export interface Env {
+  MIRAGE_KV?: KVNamespace;
+  /** Optional Cloudflare Workers AI binding (free daily neurons!) */
+  AI?: WorkersAiBinding;
+  AI_MIRAGE?: string;
+  UPSTREAM_URL?: string;
+  ADMIN_PATH?: string;
+  ADMIN_TOKEN?: string;
+  DECOY_ORG_NAME?: string;
+  INJECT_BREADCRUMBS?: string;
+  TARPIT_ENABLED?: string;
+  TARPIT_MAX_DELAY_MS?: string;
+  FEED_URL?: string;
+  FEED_POLICY?: string;
+  FEED_REPORT_ENABLED?: string;
+  FEED_REPORT_URL?: string;
+  INSTANCE_ID?: string;
+  WEBHOOK_URL?: string;
+  WEBHOOK_FORMAT?: string;
+  CF_ACCOUNT_ID?: string;
+  CF_WAF_API_TOKEN?: string;
+  CF_WAF_MODE?: string;
+}
+
+const fallbackStore = new MemoryStateStore();
+
+function buildWorkersAiResponder(env: Env): AiResponderFn | undefined {
+  if (env.AI_MIRAGE !== 'true' || !env.AI) return undefined;
+  const ai = env.AI;
+  return async ({ method, pathname, decoyOrgName, adminPath }) => {
+    const prompt = [
+      `Generate a concise, realistic JSON staging API response (valid JSON only, no markdown) for ${decoyOrgName}.`,
+      `Request: ${method} ${pathname}.`,
+      `Include synthetic non-sensitive telemetry fields and a "next_endpoint" pointing to "${adminPath}/records?page=2".`,
+    ].join(' ');
+    const out = await ai.run('@cf/meta/llama-3.1-8b-instruct-fast', {
+      prompt,
+      max_tokens: 260,
+    });
+    const text = out?.response?.trim();
+    if (!text) return null;
+    // Validate JSON before returning to keep decoy coherent
+    JSON.parse(text);
+    return text;
+  };
+}
+
+export default {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    const store = env.MIRAGE_KV
+      ? new CloudflareKvStateStore(env.MIRAGE_KV)
+      : fallbackStore;
+
+    const feedPolicy: FeedPolicy =
+      env.FEED_POLICY === 'block' || env.FEED_POLICY === 'off'
+        ? env.FEED_POLICY
+        : 'mirage';
+
+    const webhookFormat: WebhookFormat =
+      env.WEBHOOK_FORMAT === 'slack' ||
+      env.WEBHOOK_FORMAT === 'discord' ||
+      env.WEBHOOK_FORMAT === 'cef'
+        ? env.WEBHOOK_FORMAT
+        : 'generic';
+
+    const cloudflareWaf =
+      env.CF_ACCOUNT_ID && env.CF_WAF_API_TOKEN
+        ? {
+            accountId: env.CF_ACCOUNT_ID,
+            apiToken: env.CF_WAF_API_TOKEN,
+            mode:
+              env.CF_WAF_MODE === 'block' || env.CF_WAF_MODE === 'js_challenge'
+                ? (env.CF_WAF_MODE as 'block' | 'js_challenge')
+                : ('managed_challenge' as const),
+          }
+        : undefined;
+
+    const { app } = createMirageGuardApp(
+      {
+        upstreamUrl: env.UPSTREAM_URL || undefined,
+        adminPath: env.ADMIN_PATH || '/__mirage',
+        adminToken: env.ADMIN_TOKEN || 'change-me-before-production',
+        decoyOrgName: env.DECOY_ORG_NAME || 'Enterprise Cloud',
+        injectBreadcrumbs: env.INJECT_BREADCRUMBS !== 'false',
+        aiResponder: buildWorkersAiResponder(env),
+        tarpit: {
+          enabled: env.TARPIT_ENABLED !== 'false',
+          maxDelayMs: Number(env.TARPIT_MAX_DELAY_MS ?? '3000') || 3000,
+        },
+        feed: {
+          url: env.FEED_URL || undefined,
+          policy: feedPolicy,
+          reportEnabled: env.FEED_REPORT_ENABLED === 'true',
+          reportUrl: env.FEED_REPORT_URL || undefined,
+          instanceId: env.INSTANCE_ID || undefined,
+        },
+        alerts: {
+          webhookUrl: env.WEBHOOK_URL || undefined,
+          webhookFormat,
+          cloudflareWaf,
+        },
+      },
+      store,
+    );
+
+    return app.fetch(request, env, ctx);
+  },
+};

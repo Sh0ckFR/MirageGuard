@@ -1,0 +1,30 @@
+{
+  "name": "mirageguard",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Open-source active deception proxy, offensive AI agent detector, tarpit, and zero-infra collective threat feed against autonomous offensive AI agents (ARTEX & co).",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "node --test tests/*.test.mjs",
+    "dev": "npm --workspace=@mirageguard/docker-server run dev",
+    "start": "npm --workspace=@mirageguard/docker-server run start",
+    "simulate": "node scripts/simulate-artex.mjs",
+    "feed:build": "node scripts/build-threat-feed.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vitest": "^3.0.5"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "license": "MIT"
+}

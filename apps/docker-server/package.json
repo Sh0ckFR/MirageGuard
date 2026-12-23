@@ -1,0 +1,16 @@
+{
+  "name": "@mirageguard/docker-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/index.js"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.13.7",
+    "@mirageguard/core": "0.1.0",
+    "hono": "^4.7.0"
+  }
+}

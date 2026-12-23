@@ -1,0 +1,210 @@
+export type ThreatClassification =
+  | 'BENIGN'
+  | 'BASIC_SCANNER'
+  | 'HUMAN_PROBE'
+  | 'SUSPECTED_AI_AGENT'
+  | 'CONFIRMED_AI_AGENT';
+
+export type FeedPolicy = 'off' | 'mirage' | 'block';
+
+export type WebhookFormat = 'generic' | 'slack' | 'discord' | 'cef';
+
+export interface TarpitConfig {
+  enabled: boolean;
+  /** Base artificial delay in ms once trapped in the Mirage */
+  baseDelayMs: number;
+  /** Hard cap on delay per request in ms (safe for Edge/Workers) */
+  maxDelayMs: number;
+  /** Maximum concurrent tarpit sleeps to prevent self-DoS under flood */
+  maxConcurrentTarpits: number;
+  /** Whether to inflate realistic JSON/OpenAPI responses to drain LLM context windows */
+  inflateResponses: boolean;
+  /** Maximum response inflation in KB */
+  maxInflationKb: number;
+}
+
+export interface CollectiveFeedConfig {
+  /** URL to feed.json (e.g. GitHub Pages URL) */
+  url?: string;
+  /** Action to take when an incoming IP matches the collective feed */
+  policy: FeedPolicy;
+  /** Refresh interval in milliseconds (default 15 min) */
+  refreshIntervalMs: number;
+  /** Opt-in anonymized sharing of CONFIRMED_AI_AGENT IPs */
+  reportEnabled: boolean;
+  /** Optional stateless ingest endpoint (e.g. Cloudflare Worker relay) */
+  reportUrl?: string;
+  /** Anonymous stable instance ID (never contains domain/company name) */
+  instanceId: string;
+}
+
+export interface CloudflareWafConfig {
+  accountId: string;
+  apiToken: string;
+  mode: 'managed_challenge' | 'block' | 'js_challenge';
+}
+
+export interface AlertConfig {
+  webhookUrl?: string;
+  webhookFormat: WebhookFormat;
+  minClassification: ThreatClassification;
+  /** Optional Cloudflare WAF auto-remediation across the entire enterprise account */
+  cloudflareWaf?: CloudflareWafConfig;
+}
+
+export interface AiMirageContext {
+  method: string;
+  pathname: string;
+  decoyOrgName: string;
+  adminPath: string;
+  apiKey: string;
+}
+
+export type AiResponderFn = (ctx: AiMirageContext) => Promise<string | null>;
+
+export interface MirageGuardConfig {
+  /** Target backend URL to reverse-proxy. If omitted, runs in Standalone Canary mode. */
+  upstreamUrl?: string;
+  /** Upstream proxy request timeout in ms (fail-safe) */
+  upstreamTimeoutMs: number;
+  /** Admin dashboard & API prefix (default: "/__mirage") */
+  adminPath: string;
+  /** Token required to access dashboard & admin API */
+  adminToken: string;
+  /** Inject invisible breadcrumbs into proxied HTML/robots.txt/headers */
+  injectBreadcrumbs: boolean;
+  /** Include subtle defensive verification markers inside fake artifacts */
+  semanticCanary: boolean;
+  /** Trust reverse proxy IP headers (CF-Connecting-IP, X-Forwarded-For, X-Real-IP) */
+  trustProxyHeaders: boolean;
+  /** Custom brand name shown in decoy artifacts (generic by default) */
+  decoyOrgName: string;
+  /** Optional lightweight LLM responder (e.g. Cloudflare Workers AI free tier) for novel routes */
+  aiResponder?: AiResponderFn;
+  tarpit: TarpitConfig;
+  feed: CollectiveFeedConfig;
+  alerts: AlertConfig;
+}
+
+export type PartialMirageGuardConfig = Omit<
+  Partial<MirageGuardConfig>,
+  'tarpit' | 'feed' | 'alerts'
+> & {
+  tarpit?: Partial<TarpitConfig>;
+  feed?: Partial<CollectiveFeedConfig>;
+  alerts?: Partial<AlertConfig>;
+};
+
+export interface AttackEvent {
+  id: string;
+  timestamp: number;
+  ip: string;
+  method: string;
+  path: string;
+  status: number;
+  userAgent: string;
+  scenario: string;
+  lureMatched: boolean;
+  adaptiveChain: boolean;
+  reactionTimeMs?: number;
+  honeytokenMatched?: string;
+  crossIpPivot?: boolean;
+  tarpitMs: number;
+  responseBytes: number;
+  estimatedTokens: number;
+  notes: string[];
+}
+
+export interface AttackerSession {
+  id: string;
+  ip: string;
+  relatedIps: string[];
+  userAgent: string;
+  firstSeen: number;
+  lastSeen: number;
+  lastArtifactAt?: number;
+  requestCount: number;
+  lureHits: number;
+  adaptiveChains: number;
+  honeytokenReuses: number;
+  crossIpCorrelations: number;
+  machineSpeedChains: number;
+  semanticCanaryHits: number;
+  score: number;
+  classification: ThreatClassification;
+  signals: string[];
+  estimatedTokensDrained: number;
+  totalTarpitMs: number;
+  issuedTokens: string[];
+  issuedPaths: string[];
+  events: AttackEvent[];
+  alerted: boolean;
+  wafBlocked?: boolean;
+  reportedToFeed: boolean;
+  feedTierHit?: 1 | 2;
+}
+
+export type HoneytokenKind =
+  | 'api_key'
+  | 'aws_access_key'
+  | 'jwt'
+  | 'admin_path'
+  | 'canary_code';
+
+export interface HoneytokenRecord {
+  token: string;
+  kind: HoneytokenKind;
+  sessionId: string;
+  issuedIp: string;
+  issuedAt: number;
+  sourcePath: string;
+  useCount: number;
+  usedByIps: string[];
+}
+
+export interface ThreatFeedEntry {
+  ip: string;
+  tier: 1 | 2;
+  confidence: number;
+  reportCount: number;
+  distinctReporters: number;
+  distinctSources?: number;
+  patterns: string[];
+  firstSeen: string;
+  lastSeen: string;
+  expiresAt: string;
+}
+
+export interface ThreatFeed {
+  version: string;
+  generatedAt: string;
+  ttlDays: number;
+  totalEntries: number;
+  tier1Count: number;
+  tier2Count: number;
+  entries: Record<string, ThreatFeedEntry>;
+}
+
+export interface GlobalMetrics {
+  totalRequests: number;
+  proxiedRequests: number;
+  mirageRequests: number;
+  feedBlockedRequests: number;
+  feedMiragedRequests: number;
+  estimatedTokensDrained: number;
+  totalTarpitMs: number;
+  startedAt: number;
+}
+
+export interface AnonymizedThreatReport {
+  ip: string;
+  confidence: number;
+  classification: ThreatClassification;
+  patterns: string[];
+  avgReactionMs?: number;
+  adaptiveChains: number;
+  honeytokenReuses: number;
+  reporterInstanceId: string;
+  reporterSourceHash?: string;
+  observedAt: string;
+}

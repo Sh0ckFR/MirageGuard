@@ -1,0 +1,56 @@
+# MirageGuard Architecture
+
+MirageGuard is built around a **WinterCG-compliant single-core architecture** so one audited TypeScript engine powers every enterprise deployment model without diverging codebases.
+
+## 1. Deployment Topologies
+
+| Topology | Entry Point | State Backend | Best For |
+| :--- | :--- | :--- | :--- |
+| **1-Click Edge (Cloudflare Workers)** | `apps/cloudflare-worker` | Cloudflare KV (21d TTL) | Instant 60s deployment on Cloudflare Free/Pro/Enterprise |
+| **Self-Hosted Docker / K8s** | `apps/docker-server` | Native `node:sqlite` (WAL) | On-prem, AWS, Azure, GCP, internal VLANs |
+| **3-Line Embedded Middleware** | `createMirageGuardMiddleware()` | In-Memory or custom `StateStore` | SaaS developers embedding protection directly into Hono/Edge apps |
+
+## 2. Detection Model: The Offensive Turing Test
+
+Traditional honeypots suffer from alert fatigue because internet-wide scanners hit `/.env` and `/wp-login.php` continuously. MirageGuard isolates **autonomous offensive AI agents** (such as ARTEX, HexStrike, and CyberStrikeAI) by measuring **closed-loop reasoning**:
+
+1. **Zero-False-Positive Lures**: Paths never requested by normal users (`/.env.bak`, `/api/internal/openapi.json`, `/api/internal/mcp`, `/.well-known/agent.json`, `/v1/models`, `/.git/config`, `/actuator/env`).
+2. **Session-Bound Artifacts**: Every lured session receives unique synthetic tokens (`mg_live_...`, `MGCLOUD...`, JWTs, `/internal/v2/ops-<hex>`).
+3. **Closed-Loop Proof**:
+   - `BASIC_SCANNER`: Hits static decoys, never parses/uses the returned unique tokens or paths.
+   - `HUMAN_PROBE`: Parses an artifact and follows up after human think-time (`> 15s`).
+   - `SUSPECTED_AI_AGENT`: Reuses a honeytoken OR chains at machine speed (`80ms–15s`).
+   - `CONFIRMED_AI_AGENT`: Machine-speed adaptive chaining + honeytoken reuse, OR **Cross-IP Honeytoken Pivot** (reusing Session A's token from IP B), OR obeying an audit verification marker.
+
+## 3. Stateful Mirage, Tarpit & Optional Hybrid AI
+
+- **Deterministic Core ($0 cost, <1 ms CPU)**: Generates coherent staging configs, sprawling OpenAPI 3.1 specs, MCP JSON-RPC 2.0 tool servers, and paginated synthetic reconciliation records.
+- **Anti-DoS Bounded Tarpit**: Non-blocking progressive delay (`baseDelayMs` → `maxDelayMs`) capped at `maxConcurrentTarpits` concurrent slots.
+- **Optional Hybrid AI (`aiResponder`)**: On Cloudflare Workers, enabling `AI_MIRAGE="true"` with the `AI` binding uses free daily Workers AI neurons (`@cf/meta/llama-3.1-8b-instruct-fast`) to synthesize dynamic JSON for novel unknown probes, always falling back safely to deterministic generation on error.
+
+## 4. Zero-Infra Collective Threat Intelligence (GitOps)
+
+```text
+Enterprise MirageGuard Instance (opt-in)
+   │  POST anonymized CONFIRMED_AI_AGENT report
+   ▼
+Stateless Cloudflare Worker Relay (apps/feed-ingest-worker, $0 free tier)
+   │  Hashes caller /24 subnet -> reporterSourceHash (Anti-Sybil)
+   │  Triggers GitHub API repository_dispatch
+   ▼
+GitHub Actions (.github/workflows/threat-feed.yml — hourly cron + dispatch)
+   │  1. Syncs official Cloudflare / Googlebot / Bingbot safelist
+   │  2. Rejects safelisted / invalid / >21-day expired reports
+   │  3. Computes Tier-1 (1 source) vs Tier-2 (>=2 distinct instances & /24 sources)
+   │  4. Builds feed.json, blocklist.txt, stats.json, and Portal index.html
+   ▼
+GitHub Pages Global CDN ($0 hosting)
+   │  Polled every 15m by MirageGuard instances & firewalls (Cloudflare WAF, CrowdSec, Nginx, pfSense)
+```
+
+## 5. SecOps Integrations
+
+- **SOC Console**: Built-in dark-mode dashboard (`/__mirage/dashboard`) protected by `HttpOnly; SameSite=Strict` cookies.
+- **SIEM CEF**: `GET /__mirage/api/events.cef` and `WEBHOOK_FORMAT="cef"` emit ArcSight CEF events for Splunk, Wazuh, QRadar, Elastic, and Sentinel.
+- **ChatOps**: Native Slack & Discord webhook formatting.
+- **Cloudflare Auto-WAF**: Optional `CF_ACCOUNT_ID` + `CF_WAF_API_TOKEN` pushes account-wide IP Access rules (`managed_challenge` or `block`) immediately upon `CONFIRMED_AI_AGENT` detection.

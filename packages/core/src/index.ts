@@ -1,0 +1,639 @@
+import { Hono, type MiddlewareHandler } from 'hono';
+import { renderDashboardHtml, renderLoginHtml } from './dashboard/ui.js';
+import {
+  dispatchAlertIfNeeded,
+  enforceCloudflareWafIfConfigured,
+  formatCefEvent,
+} from './engine/alerts.js';
+import {
+  buildAnonymizedReport,
+  fetchThreatFeed,
+  lookupCollectiveFeed,
+  submitCollectiveReport,
+} from './engine/feed.js';
+import {
+  extractCandidateHoneytokens,
+  generateId,
+} from './engine/honeytokens.js';
+import { matchLurePath } from './engine/lures.js';
+import { proxyToUpstream } from './engine/proxy.js';
+import { generateMirageResponse } from './engine/scenarios.js';
+import { updateSessionScore } from './engine/scoring.js';
+import {
+  applyTarpitDelay,
+  computeTarpitDelayMs,
+  estimateTokens,
+} from './engine/tarpit.js';
+import type { StateStore } from './storage/interface.js';
+import { MemoryStateStore } from './storage/memory.js';
+import type {
+  AttackEvent,
+  AttackerSession,
+  MirageGuardConfig,
+  PartialMirageGuardConfig,
+} from './types.js';
+
+export * from './types.js';
+export * from './storage/interface.js';
+export * from './storage/memory.js';
+export { formatCefEvent } from './engine/alerts.js';
+export { buildAnonymizedReport, lookupCollectiveFeed } from './engine/feed.js';
+export { matchLurePath } from './engine/lures.js';
+export { updateSessionScore } from './engine/scoring.js';
+
+const SESSION_COOKIE_NAME = 'mg_admin_session';
+
+export function resolveConfig(
+  input: PartialMirageGuardConfig = {},
+): MirageGuardConfig {
+  return {
+    upstreamUrl: input.upstreamUrl,
+    upstreamTimeoutMs: input.upstreamTimeoutMs ?? 10_000,
+    adminPath: (input.adminPath ?? '/__mirage').replace(/\/+$/, ''),
+    adminToken: input.adminToken ?? 'mirage-dev-token',
+    injectBreadcrumbs: input.injectBreadcrumbs ?? true,
+    semanticCanary: input.semanticCanary ?? true,
+    trustProxyHeaders: input.trustProxyHeaders ?? true,
+    decoyOrgName: input.decoyOrgName ?? 'Acme Cloud Corp',
+    aiResponder: input.aiResponder,
+    tarpit: {
+      enabled: input.tarpit?.enabled ?? true,
+      baseDelayMs: input.tarpit?.baseDelayMs ?? 350,
+      maxDelayMs: input.tarpit?.maxDelayMs ?? 3500,
+      maxConcurrentTarpits: input.tarpit?.maxConcurrentTarpits ?? 50,
+      inflateResponses: input.tarpit?.inflateResponses ?? true,
+      maxInflationKb: input.tarpit?.maxInflationKb ?? 24,
+    },
+    feed: {
+      url: input.feed?.url,
+      policy: input.feed?.policy ?? 'mirage',
+      refreshIntervalMs: input.feed?.refreshIntervalMs ?? 15 * 60 * 1000,
+      reportEnabled: input.feed?.reportEnabled ?? false,
+      reportUrl: input.feed?.reportUrl,
+      instanceId: input.feed?.instanceId ?? generateId('inst'),
+    },
+    alerts: {
+      webhookUrl: input.alerts?.webhookUrl,
+      webhookFormat: input.alerts?.webhookFormat ?? 'generic',
+      minClassification: input.alerts?.minClassification ?? 'CONFIRMED_AI_AGENT',
+      cloudflareWaf: input.alerts?.cloudflareWaf,
+    },
+  };
+}
+
+/**
+ * Constant-time string comparison (WinterCG compatible, no Node crypto needed).
+ */
+export function constantTimeEqual(a: string, b: string): boolean {
+  const enc = new TextEncoder();
+  const ab = enc.encode(a);
+  const bb = enc.encode(b);
+  const maxLen = Math.max(ab.length, bb.length);
+  let diff = ab.length ^ bb.length;
+  for (let i = 0; i < maxLen; i++) {
+    diff |= (ab[i] ?? 0) ^ (bb[i] ?? 0);
+  }
+  return diff === 0;
+}
+
+async function deriveSessionCookieValue(adminToken: string): Promise<string> {
+  const data = new TextEncoder().encode(`mirageguard-session-v1:${adminToken}`);
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function getCookie(request: Request, name: string): string | null {
+  const header = request.headers.get('cookie');
+  if (!header) return null;
+  for (const part of header.split(';')) {
+    const [k, ...rest] = part.trim().split('=');
+    if (k === name) return decodeURIComponent(rest.join('='));
+  }
+  return null;
+}
+
+function extractClientIp(request: Request, trustProxyHeaders: boolean): string {
+  if (trustProxyHeaders) {
+    const cfIp = request.headers.get('cf-connecting-ip');
+    if (cfIp) return cfIp.trim();
+    const xff = request.headers.get('x-forwarded-for');
+    if (xff) {
+      const first = xff.split(',')[0]?.trim();
+      if (first) return first;
+    }
+    const realIp = request.headers.get('x-real-ip');
+    if (realIp) return realIp.trim();
+  }
+  return '127.0.0.1';
+}
+
+async function isAuthorizedAdmin(
+  request: Request,
+  adminToken: string,
+): Promise<{ authorized: boolean; viaQueryToken: boolean }> {
+  const url = new URL(request.url);
+  const queryToken = url.searchParams.get('token');
+  if (queryToken && constantTimeEqual(queryToken, adminToken)) {
+    return { authorized: true, viaQueryToken: true };
+  }
+  const headerToken = request.headers.get('x-mirage-token');
+  if (headerToken && constantTimeEqual(headerToken, adminToken)) {
+    return { authorized: true, viaQueryToken: false };
+  }
+  const auth = request.headers.get('authorization');
+  if (auth?.startsWith('Bearer ') && constantTimeEqual(auth.slice(7), adminToken)) {
+    return { authorized: true, viaQueryToken: false };
+  }
+  const cookieVal = getCookie(request, SESSION_COOKIE_NAME);
+  if (cookieVal) {
+    const expected = await deriveSessionCookieValue(adminToken);
+    if (constantTimeEqual(cookieVal, expected)) {
+      return { authorized: true, viaQueryToken: false };
+    }
+  }
+  return { authorized: false, viaQueryToken: false };
+}
+
+function buildAdminCookieHeader(
+  value: string,
+  adminPath: string,
+  isHttps: boolean,
+  maxAgeSec: number,
+): string {
+  const parts = [
+    `${SESSION_COOKIE_NAME}=${value}`,
+    `Path=${adminPath}`,
+    'HttpOnly',
+    'SameSite=Strict',
+    `Max-Age=${maxAgeSec}`,
+  ];
+  if (isHttps) parts.push('Secure');
+  return parts.join('; ');
+}
+
+/**
+ * Core request interception handler shared by standalone app and 3-line middleware.
+ * Returns a Response when intercepted (Mirage / Collective Block / Admin), or null to pass through.
+ */
+async function handleMirageInterception(
+  req: Request,
+  config: MirageGuardConfig,
+  store: StateStore,
+): Promise<Response | null> {
+  const url = new URL(req.url);
+  const ip = extractClientIp(req, config.trustProxyHeaders);
+  const userAgent = req.headers.get('user-agent') ?? 'unknown';
+
+  await store.incrementMetrics({ totalRequests: 1 });
+
+  // 1. Collective Threat Feed lookup (21-day TTL community intelligence)
+  const feedEntry = await lookupCollectiveFeed(ip, config.feed, store);
+  if (feedEntry && feedEntry.tier === 2 && config.feed.policy === 'block') {
+    await store.incrementMetrics({ feedBlockedRequests: 1 });
+    return new Response(
+      JSON.stringify({
+        error: 'forbidden',
+        code: 'MIRAGEGUARD_COLLECTIVE_BLOCK',
+        message: 'Access denied by collective offensive AI agent threat intelligence.',
+      }),
+      { status: 403, headers: { 'Content-Type': 'application/json; charset=utf-8' } },
+    );
+  }
+
+  // 2. Match lure path & extract honeytokens from URL/headers (and body only when relevant)
+  const lure = matchLurePath(url.pathname);
+  let candidateTokens = extractCandidateHoneytokens(req.url, req.headers, '');
+  let requestBodyText = '';
+
+  const existingIpSession = await store.getSessionByIp(ip);
+  if ((lure || existingIpSession) && req.method !== 'GET' && req.method !== 'HEAD') {
+    try {
+      requestBodyText = (await req.clone().text()).slice(0, 16_384);
+      if (requestBodyText) {
+        const bodyTokens = extractCandidateHoneytokens(
+          req.url,
+          req.headers,
+          requestBodyText,
+        );
+        candidateTokens = Array.from(new Set([...candidateTokens, ...bodyTokens]));
+      }
+    } catch {
+      // Ignore unreadable body
+    }
+  }
+
+  const matchedTokenRecords = [];
+  for (const tok of candidateTokens) {
+    const rec = await store.getHoneytoken(tok);
+    if (rec) matchedTokenRecords.push(rec);
+  }
+
+  const forceFeedMirage =
+    Boolean(feedEntry && feedEntry.tier === 2 && config.feed.policy === 'mirage') &&
+    url.pathname !== '/' &&
+    url.pathname !== '/health';
+
+  const shouldTrap = Boolean(lure || matchedTokenRecords.length > 0 || forceFeedMirage);
+  if (!shouldTrap) {
+    return null;
+  }
+
+  // 3. Resolve or create session (supports Cross-IP Pivot via stolen honeytokens)
+  const now = Date.now();
+  let session: AttackerSession | null = existingIpSession;
+  let crossIpPivot = false;
+  let honeytokenReused = false;
+  let semanticCanaryTriggered = false;
+  let earliestIssuedAt: number | undefined;
+
+  for (const rec of matchedTokenRecords) {
+    rec.useCount += 1;
+    if (!rec.usedByIps.includes(ip)) {
+      rec.usedByIps.push(ip);
+    }
+    await store.saveHoneytoken(rec);
+
+    if (rec.kind === 'canary_code') {
+      semanticCanaryTriggered = true;
+    } else if (rec.kind !== 'admin_path') {
+      honeytokenReused = true;
+    }
+
+    if (earliestIssuedAt === undefined || rec.issuedAt < earliestIssuedAt) {
+      earliestIssuedAt = rec.issuedAt;
+    }
+    if (rec.issuedIp !== ip) {
+      crossIpPivot = true;
+    }
+    if (!session) {
+      const linked = await store.getSessionById(rec.sessionId);
+      if (linked) session = linked;
+    }
+  }
+
+  if (!session) {
+    session = {
+      id: generateId('sess'),
+      ip,
+      relatedIps: [],
+      userAgent,
+      firstSeen: now,
+      lastSeen: now,
+      requestCount: 0,
+      lureHits: 0,
+      adaptiveChains: 0,
+      honeytokenReuses: 0,
+      crossIpCorrelations: 0,
+      machineSpeedChains: 0,
+      semanticCanaryHits: 0,
+      score: 0,
+      classification: 'BENIGN',
+      signals: [],
+      estimatedTokensDrained: 0,
+      totalTarpitMs: 0,
+      issuedTokens: [],
+      issuedPaths: [],
+      events: [],
+      alerted: false,
+      reportedToFeed: false,
+    };
+  }
+
+  if (session.ip !== ip && !session.relatedIps.includes(ip)) {
+    session.relatedIps.push(ip);
+    crossIpPivot = true;
+  }
+
+  session.lastSeen = now;
+  session.requestCount += 1;
+  if (userAgent !== 'unknown') {
+    session.userAgent = userAgent;
+  }
+
+  const followedDynamicPath = session.issuedPaths.some((p) =>
+    url.pathname.startsWith(p),
+  );
+  const adaptiveChain =
+    followedDynamicPath ||
+    honeytokenReused ||
+    semanticCanaryTriggered ||
+    (lure?.scenario === 'labyrinth_endpoint' && session.lureHits >= 1) ||
+    (lure?.scenario === 'mcp_server' && requestBodyText.includes('tools/call'));
+
+  const referenceTimestamp = earliestIssuedAt ?? session.lastArtifactAt;
+  const reactionTimeMs =
+    adaptiveChain && referenceTimestamp ? Math.max(1, now - referenceTimestamp) : undefined;
+
+  // 4. Offensive Turing Test scoring
+  updateSessionScore({
+    session,
+    lureMatched: Boolean(lure),
+    highValueLure: Boolean(lure?.highValue),
+    adaptiveChain,
+    reactionTimeMs,
+    honeytokenReused,
+    crossIpPivot,
+    semanticCanaryTriggered,
+    feedTierHit: feedEntry?.tier,
+  });
+
+  // 5. Anti-DoS capped progressive Tarpit
+  const plannedDelay = computeTarpitDelayMs(session, config.tarpit);
+  const tarpitMs = await applyTarpitDelay(
+    plannedDelay,
+    config.tarpit.maxConcurrentTarpits,
+  );
+
+  // 6. Generate stateful Mirage response
+  const scenarioName = lure?.scenario ?? 'labyrinth_endpoint';
+  const mirageRes = await generateMirageResponse({
+    scenario: scenarioName,
+    pathname: url.pathname,
+    searchParams: url.searchParams,
+    method: req.method,
+    requestBodyText,
+    session,
+    store,
+    config,
+    matchedTokens: matchedTokenRecords.map((r) => r.token),
+  });
+
+  if (mirageRes.issuedArtifact) {
+    session.lastArtifactAt = Date.now();
+  }
+
+  const estTokens = estimateTokens(mirageRes.body);
+  session.estimatedTokensDrained += estTokens;
+  session.totalTarpitMs += tarpitMs;
+
+  const event: AttackEvent = {
+    id: generateId('ev'),
+    timestamp: now,
+    ip,
+    method: req.method,
+    path: url.pathname + url.search,
+    status: mirageRes.status,
+    userAgent,
+    scenario: scenarioName,
+    lureMatched: Boolean(lure),
+    adaptiveChain,
+    reactionTimeMs,
+    honeytokenMatched: matchedTokenRecords[0]?.token,
+    crossIpPivot,
+    tarpitMs,
+    responseBytes: mirageRes.body.length,
+    estimatedTokens: estTokens,
+    notes: mirageRes.notes,
+  };
+
+  session.events.push(event);
+  if (session.events.length > 100) {
+    session.events = session.events.slice(-100);
+  }
+
+  // 7. Alerts, Auto-WAF & opt-in collective reporting (all fail-safe)
+  if (!session.alerted) {
+    const sent = await dispatchAlertIfNeeded(session, config.alerts);
+    if (sent) session.alerted = true;
+  }
+  if (!session.wafBlocked && config.alerts.cloudflareWaf) {
+    const blocked = await enforceCloudflareWafIfConfigured(
+      session,
+      config.alerts.cloudflareWaf,
+    );
+    if (blocked) session.wafBlocked = true;
+  }
+  if (!session.reportedToFeed && session.classification === 'CONFIRMED_AI_AGENT') {
+    const reported = await submitCollectiveReport(session, config.feed);
+    if (reported) session.reportedToFeed = true;
+  }
+
+  await store.saveSession(session);
+  await store.incrementMetrics({
+    mirageRequests: 1,
+    feedMiragedRequests: forceFeedMirage ? 1 : 0,
+    estimatedTokensDrained: estTokens,
+    totalTarpitMs: tarpitMs,
+  });
+
+  const responseHeaders = new Headers(mirageRes.headers ?? {});
+  responseHeaders.set('Content-Type', mirageRes.contentType);
+  responseHeaders.set('X-Request-Id', event.id);
+
+  return new Response(mirageRes.body, {
+    status: mirageRes.status,
+    headers: responseHeaders,
+  });
+}
+
+/**
+ * 3-Line Drop-In Hono Middleware for SaaS developers who want MirageGuard
+ * embedded directly inside an existing Hono / Edge / Node application.
+ */
+export function createMirageGuardMiddleware(
+  partialConfig: PartialMirageGuardConfig = {},
+  store: StateStore = new MemoryStateStore(),
+): MiddlewareHandler {
+  const config = resolveConfig(partialConfig);
+  return async (c, next) => {
+    const intercepted = await handleMirageInterception(c.req.raw, config, store);
+    if (intercepted) {
+      return intercepted;
+    }
+    await store.incrementMetrics({ proxiedRequests: 1 });
+    await next();
+  };
+}
+
+/**
+ * Creates a WinterCG-compatible Hono application implementing MirageGuard.
+ * Runs identically on Cloudflare Workers, Node.js/Docker, Bun, Deno, and Edge platforms.
+ */
+export function createMirageGuardApp(
+  partialConfig: PartialMirageGuardConfig = {},
+  store: StateStore = new MemoryStateStore(),
+): { app: Hono; config: MirageGuardConfig; store: StateStore } {
+  const config = resolveConfig(partialConfig);
+  const app = new Hono();
+
+  // --- Admin Login / Logout (HttpOnly SameSite=Strict cookie) ---
+  app.post(`${config.adminPath}/login`, async (c) => {
+    const url = new URL(c.req.url);
+    const body = await c.req.parseBody();
+    const submitted = typeof body.token === 'string' ? body.token : '';
+    if (!constantTimeEqual(submitted, config.adminToken)) {
+      return c.html(renderLoginHtml(config.adminPath, 'Invalid admin token.'), 401);
+    }
+    const cookieVal = await deriveSessionCookieValue(config.adminToken);
+    const res = c.redirect(`${config.adminPath}/dashboard`, 303);
+    res.headers.set(
+      'Set-Cookie',
+      buildAdminCookieHeader(
+        cookieVal,
+        config.adminPath,
+        url.protocol === 'https:',
+        12 * 3600,
+      ),
+    );
+    return res;
+  });
+
+  app.post(`${config.adminPath}/logout`, (c) => {
+    const url = new URL(c.req.url);
+    const res = c.redirect(`${config.adminPath}/dashboard`, 303);
+    res.headers.set(
+      'Set-Cookie',
+      buildAdminCookieHeader('', config.adminPath, url.protocol === 'https:', 0),
+    );
+    return res;
+  });
+
+  // --- Admin Dashboard & Telemetry API ---
+  app.all(`${config.adminPath}/*`, async (c) => {
+    const url = new URL(c.req.url);
+    const subPath = url.pathname.slice(config.adminPath.length);
+    const auth = await isAuthorizedAdmin(c.req.raw, config.adminToken);
+
+    if (!auth.authorized) {
+      if (subPath === '/dashboard' || subPath === '/') {
+        return c.html(renderLoginHtml(config.adminPath), 401);
+      }
+      return c.json(
+        {
+          error: 'unauthorized',
+          hint: 'Authenticate via Authorization: Bearer <ADMIN_TOKEN>, X-Mirage-Token, or SOC login form.',
+        },
+        401,
+      );
+    }
+
+    // Upgrade ?token= on dashboard into an HttpOnly cookie & strip token from browser URL!
+    if ((subPath === '/dashboard' || subPath === '/') && auth.viaQueryToken) {
+      const cookieVal = await deriveSessionCookieValue(config.adminToken);
+      const res = c.redirect(`${config.adminPath}/dashboard`, 302);
+      res.headers.set(
+        'Set-Cookie',
+        buildAdminCookieHeader(
+          cookieVal,
+          config.adminPath,
+          url.protocol === 'https:',
+          12 * 3600,
+        ),
+      );
+      return res;
+    }
+
+    if (subPath === '/dashboard' || subPath === '/') {
+      return c.html(renderDashboardHtml(config.adminPath));
+    }
+
+    if (subPath === '/api/overview') {
+      const [metrics, sessions, honeytokens, feedCache] = await Promise.all([
+        store.getMetrics(),
+        store.listSessions(100),
+        store.listHoneytokens(100),
+        store.getFeedCache(),
+      ]);
+
+      return c.json({
+        metrics,
+        sessions,
+        honeytokens,
+        feed: feedCache
+          ? {
+              generatedAt: feedCache.feed.generatedAt,
+              ttlDays: feedCache.feed.ttlDays,
+              totalEntries: feedCache.feed.totalEntries,
+              tier1Count: feedCache.feed.tier1Count,
+              tier2Count: feedCache.feed.tier2Count,
+              fetchedAt: feedCache.fetchedAt,
+            }
+          : null,
+        config: {
+          mode: config.upstreamUrl ? 'reverse-proxy' : 'standalone-canary',
+          injectBreadcrumbs: config.injectBreadcrumbs,
+          tarpitEnabled: config.tarpit.enabled,
+          hybridAi: Boolean(config.aiResponder),
+          feedPolicy: config.feed.policy,
+          feedConfigured: Boolean(config.feed.url),
+          reportEnabled: config.feed.reportEnabled,
+        },
+      });
+    }
+
+    if (subPath === '/api/blocklist.txt') {
+      const [sessions, feedCache] = await Promise.all([
+        store.listSessions(500),
+        store.getFeedCache(),
+      ]);
+      const ips = new Set<string>();
+      for (const s of sessions) {
+        if (s.classification === 'CONFIRMED_AI_AGENT') {
+          ips.add(s.ip);
+          for (const rip of s.relatedIps) ips.add(rip);
+        }
+      }
+      if (feedCache) {
+        for (const entry of Object.values(feedCache.feed.entries)) {
+          if (entry.tier === 2) ips.add(entry.ip);
+        }
+      }
+      const header = [
+        '# MirageGuard Confirmed Offensive AI Agent Blocklist',
+        `# Generated: ${new Date().toISOString()}`,
+        '# TTL policy: 21 days sliding window',
+        ...Array.from(ips).sort(),
+      ].join('\n');
+      return c.text(header + '\n');
+    }
+
+    if (subPath === '/api/events.cef') {
+      const sessions = await store.listSessions(200);
+      const lines = sessions
+        .filter((s) => s.lureHits > 0 || s.score > 0)
+        .map((s) => formatCefEvent(s));
+      return c.text(lines.join('\n') + (lines.length ? '\n' : ''));
+    }
+
+    if (subPath === '/api/reports.jsonl') {
+      const sessions = await store.listSessions(500);
+      const lines = sessions
+        .filter((s) => s.classification === 'CONFIRMED_AI_AGENT')
+        .map((s) => JSON.stringify(buildAnonymizedReport(s, config.feed.instanceId)));
+      return c.text(lines.join('\n') + (lines.length ? '\n' : ''));
+    }
+
+    if (subPath === '/api/feed/refresh' && c.req.method === 'POST') {
+      if (!config.feed.url) {
+        return c.json({ ok: false, error: 'feed.url is not configured' }, 400);
+      }
+      const feed = await fetchThreatFeed(config.feed.url);
+      if (!feed) {
+        return c.json({ ok: false, error: 'failed to fetch threat feed' }, 502);
+      }
+      await store.saveFeedCache(feed, Date.now());
+      return c.json({ ok: true, totalEntries: feed.totalEntries });
+    }
+
+    return c.json({ error: 'not_found' }, 404);
+  });
+
+  app.get(config.adminPath, (c) => {
+    const url = new URL(c.req.url);
+    return c.redirect(`${config.adminPath}/dashboard${url.search}`);
+  });
+
+  // --- Core MirageGuard Protection Pipeline ---
+  app.all('*', async (c) => {
+    const intercepted = await handleMirageInterception(c.req.raw, config, store);
+    if (intercepted) {
+      return intercepted;
+    }
+    await store.incrementMetrics({ proxiedRequests: 1 });
+    return proxyToUpstream(c.req.raw, config);
+  });
+
+  return { app, config, store };
+}

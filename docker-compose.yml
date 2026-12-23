@@ -1,0 +1,29 @@
+services:
+  mirageguard:
+    build: .
+    image: mirageguard:latest
+    ports:
+      - "8080:8080"
+    volumes:
+      - mirageguard_data:/app/data
+    environment:
+      PORT: "8080"
+      SQLITE_PATH: "/app/data/mirageguard.db"
+      ADMIN_TOKEN: "${MIRAGE_ADMIN_TOKEN:-mirage-dev-token}"
+      # Leave UPSTREAM_URL empty for Standalone Canary mode,
+      # or set e.g. http://your-app:3000 to protect an existing service:
+      UPSTREAM_URL: "${UPSTREAM_URL:-}"
+      DECOY_ORG_NAME: "${DECOY_ORG_NAME:-Acme Cloud Corp}"
+      TARPIT_ENABLED: "true"
+      TARPIT_MAX_CONCURRENT: "50"
+      FEED_POLICY: "mirage"
+      # FEED_URL: "https://<your-org>.github.io/MirageGuard/feed.json"
+      # FEED_REPORT_ENABLED: "false"
+      # WEBHOOK_URL: ""
+      # WEBHOOK_FORMAT: "slack"
+      # CF_ACCOUNT_ID: ""
+      # CF_WAF_API_TOKEN: ""
+    restart: unless-stopped
+
+volumes:
+  mirageguard_data:

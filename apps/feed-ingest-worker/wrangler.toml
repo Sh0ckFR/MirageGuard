@@ -1,0 +1,11 @@
+name = "mirageguard-feed-ingest"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+
+[vars]
+# Replace with your GitHub repository ("owner/repo")
+GITHUB_REPO = "YOUR_ORG/MirageGuard"
+
+# Set secrets via Wrangler CLI:
+#   wrangler secret put GITHUB_DISPATCH_TOKEN
+#   wrangler secret put INGEST_SALT   (random 32-char string for anti-Sybil /24 hashing)
