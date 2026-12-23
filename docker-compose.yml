@@ -17,7 +17,7 @@ services:
       TARPIT_ENABLED: "true"
       TARPIT_MAX_CONCURRENT: "50"
       FEED_POLICY: "mirage"
-      # FEED_URL: "https://sh0ckfr.github.io/MirageGuard/feed.json"
+      # FEED_URL: "https://sh0ckfr.com/MirageGuard/feed.json"
       # FEED_REPORT_ENABLED: "false"
       # WEBHOOK_URL: ""
       # WEBHOOK_FORMAT: "slack"

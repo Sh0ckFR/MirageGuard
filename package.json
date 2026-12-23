@@ -2,7 +2,7 @@
   "name": "mirageguard",
   "version": "0.1.0",
   "private": true,
-  "description": "Open-source active deception proxy, offensive AI agent detector, tarpit, and zero-infra collective threat feed against autonomous offensive AI agents (ARTEX & co).",
+  "description": "Open-source active deception proxy that detects, traps, and tarpits autonomous offensive AI agents (ARTEX & co) with honeytokens, MCP decoys, and a zero-infra collective threat feed.",
   "type": "module",
   "workspaces": [
     "packages/*",
