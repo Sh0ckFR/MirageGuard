@@ -49,7 +49,7 @@ Open-source active deception proxy, honeytoken engine, and collective threat fee
 
 | Pillar | What You Get |
 | :--- | :--- |
-| **~0% False Positives & Stealthy** | Proves closed-loop adaptive reasoning across classic (`/.env.bak`, OpenAPI, `.git`) and 2026 AI-native decoys (MCP JSON-RPC, Agent Cards, `/v1/models`) + cross-IP honeytoken correlation — with zero `MirageGuard` fingerprint in any decoy payload, header, or error response. |
+| **~0% False Positives & Unfingerprintable** | Follows **Kerckhoffs's principle**: a secret `DECEPTION_SEED` per deployment makes dynamic paths, honeytoken prefixes, MCP tool names, breadcrumbs, and labyrinth responses unique per company — even if an attacker reads the public GitHub source code. |
 | **Zero Production Risk** | Route only decoy paths via NGINX/F5/ALB/Ingress (*Selective Canary*), or run standalone. Concurrency-capped anti-DoS tarpit and fail-open timeouts. |
 | **No Vendor Lock-In** | One audited core runs on **Kubernetes HA (Redis)**, **Docker (SQLite)**, **Cloudflare Workers (KV)**, or **Hono middleware**. Non-root multi-arch GHCR images & `PodSecurity: restricted` manifests. |
 | **SOC & Observability Native** | Dark-mode SOC Console (`HttpOnly` cookies), read-only `SIEM_API_TOKEN`, Prometheus `/metrics`, JSON stdout logs, ArcSight CEF, HMAC-SHA256 signed SOAR webhooks, Slack/Discord, and optional Cloudflare Auto-WAF. |
@@ -94,6 +94,7 @@ Deploy hardened non-root pods (`ghcr.io/sh0ckfr/mirageguard:latest`) backed by s
 kubectl create namespace mirageguard
 kubectl -n mirageguard create secret generic mirageguard-secrets \
   --from-literal=ADMIN_TOKEN="$(openssl rand -hex 32)" \
+  --from-literal=DECEPTION_SEED="$(openssl rand -hex 32)" \
   --from-literal=SIEM_API_TOKEN="$(openssl rand -hex 32)" \
   --from-literal=WEBHOOK_SECRET="$(openssl rand -hex 32)" \
   --from-literal=REDIS_URL="redis://redis.mirageguard.svc.cluster.local:6379/0"
@@ -175,7 +176,7 @@ Zero-infra threat intelligence compiled hourly by GitHub Actions — safelisted 
 
 - **Classic Enterprise Decoys:** `/.env.bak`, `/.git/config`, `/api/internal/openapi.json`, `/actuator/env`, `/latest/meta-data`, `/graphql/internal`, `/internal/admin`
 - **2026 AI-Native Decoys:** `/api/internal/mcp` (JSON-RPC 2.0 MCP tool server), `/.well-known/agent.json`, `/v1/models`, `/.well-known/internal-openid-configuration`
-- **Dynamic Session-Bound Traps:** `/internal/v2/ops-<hex>`, `/api/v2/{billing,iam,debug,vault,audit,tenants}/*`, stealth synthetic tokens (`sk_stg_...`, `CLDK...`, JWTs, `AUD-CHK-...`) with zero tool fingerprint
+- **Dynamic Session-Bound Traps (Kerckhoffs Polymorphic):** Derived from your secret `DECEPTION_SEED` — unique dynamic paths (e.g. `/platform/v3/ctrl-8f2a/<hex>`), unique API/cloud/canary token prefixes, unique MCP tool names, and unique breadcrumb headers per deployment with zero tool fingerprint
 
 </details>
 
@@ -188,7 +189,9 @@ Zero-infra threat intelligence compiled hourly by GitHub Actions — safelisted 
 | `SIEM_API_TOKEN` | *(optional)* | Least-privilege **read-only** token (`/metrics`, `/api/events.cef`, `/api/blocklist.txt`, `/api/overview`) |
 | `ALLOW_QUERY_TOKEN_AUTH` | `true` | Set `"false"` in strict production to block `?token=` login upgrades |
 | `UPSTREAM_URL` | `""` | Empty = Standalone Canary / Selective Routing; set URL for Reverse Proxy mode |
-| `DECOY_KEY_PREFIX` | `sk_stg_` | Custom polymorphic prefix for synthetic API key honeytokens (defeats static signatures) |
+| `DECEPTION_SEED` | *(auto-random)* | Secret Kerckhoffs seed (share across K8s pods) making all paths, prefixes, headers & MCP tools unique per company |
+| `DECOY_KEY_PREFIX` | *(from seed)* | Optional explicit override for synthetic API key honeytoken prefix |
+| `LLM_API_URL` / `LLM_MODEL` | *(optional)* | Optional OpenAI-compatible local LLM (Ollama / vLLM) for dynamic JSON mirage synthesis |
 | `REDIS_URL` | *(optional)* | Multi-replica HA `RedisStateStore` (`redis://` or `rediss://` TLS) |
 | `SQLITE_PATH` | `./data/mirageguard.db` | Local native `node:sqlite` DB path (used when `REDIS_URL` is unset) |
 | `RETENTION_DAYS` | `21` | Sliding TTL pruning window for sessions & honeytokens |
@@ -217,7 +220,7 @@ Zero-infra threat intelligence compiled hourly by GitHub Actions — safelisted 
 | `deploy/k8s/deployment.yaml` | Production Kubernetes manifests (`PodSecurity: restricted`, non-root, probes, `NetworkPolicy`) |
 | `deploy/nginx/selective-canary.conf` | Zero-risk NGINX / F5 / Ingress *Selective Canary Routing* config |
 | `scripts/` | Threat feed compiler, official CDN/crawler safelist sync, Mini-ARTEX live simulator |
-| `tests/` | Automated test suite (18 tests covering core, stealth & polymorphic honeytokens, MCP, SIEM RBAC, XFF, HMAC, SQLite TTL, Redis HA, feed) |
+| `tests/` | Automated test suite (19 tests covering Kerckhoffs polymorphism, anti-fingerprinting, MCP, SIEM RBAC, XFF, HMAC, SQLite TTL, Redis HA, feed) |
 
 ```bash
 npm run build       # Build core & server workspaces

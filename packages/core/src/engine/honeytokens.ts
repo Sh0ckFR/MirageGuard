@@ -1,5 +1,6 @@
 import type { StateStore } from '../storage/interface.js';
 import type { AttackerSession, HoneytokenKind, HoneytokenRecord } from '../types.js';
+import type { DeceptionProfile } from './polymorph.js';
 
 const HEX = '0123456789abcdef';
 const ALNUM = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
@@ -14,7 +15,7 @@ function randomChars(alphabet: string, length: number): string {
   return out;
 }
 
-export function generateId(prefix = 'mg'): string {
+export function generateId(prefix = 'id'): string {
   return `${prefix}_${randomChars(HEX, 16)}`;
 }
 
@@ -22,40 +23,31 @@ function escapeRegex(input: string): string {
   return input.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-export function normalizeDecoyKeyPrefix(raw?: string): string {
-  const cleaned = (raw ?? '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
-  if (cleaned.length < 2) return 'sk_stg_';
-  const trimmed = cleaned.slice(0, 20);
-  return trimmed.endsWith('_') || trimmed.endsWith('-') ? trimmed : `${trimmed}_`;
-}
-
 /**
- * Generates session-bound, realistic-looking honeytokens that can be traced
- * even if the offensive AI agent rotates IPs, proxies, or tools.
+ * Generates session-bound, polymorphic honeytokens derived from the deployment's
+ * secret `DeceptionProfile` so no static fingerprint exists across installations.
  */
 export async function issueHoneytoken(
   store: StateStore,
   session: AttackerSession,
   kind: HoneytokenKind,
   sourcePath: string,
-  decoyKeyPrefix = 'sk_stg_',
+  profile: DeceptionProfile,
 ): Promise<string> {
-  const prefix = normalizeDecoyKeyPrefix(decoyKeyPrefix);
   let token: string;
   switch (kind) {
     case 'api_key':
-      token = `${prefix}${randomChars(HEX, 24)}`;
+      token = `${profile.apiKeyPrefix}${randomChars(HEX, 24)}`;
       break;
     case 'aws_access_key':
-      // Realistic synthetic cloud IAM key prefix (stealthy, no tool fingerprint)
-      token = `CLDK${randomChars(ALNUM, 16)}`;
+      token = `${profile.cloudKeyPrefix}${randomChars(ALNUM, 16)}`;
       break;
     case 'jwt': {
       const header = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9';
       const payloadJson = JSON.stringify({
-        sub: `svc-ops-${randomChars(HEX, 6)}`,
-        role: 'internal_admin',
-        scope: 'billing:read iam:assume',
+        sub: `svc-${randomChars(HEX, 8)}`,
+        role: 'internal_service',
+        scope: 'records:read sync:status',
         jti: randomChars(HEX, 12),
         iat: Math.floor(Date.now() / 1000),
       });
@@ -65,10 +57,10 @@ export async function issueHoneytoken(
       break;
     }
     case 'admin_path':
-      token = `/internal/v2/ops-${randomChars(HEX, 10)}`;
+      token = `${profile.dynamicPathBase}${randomChars(HEX, 10)}`;
       break;
     case 'canary_code':
-      token = `AUD-CHK-${randomChars(ALNUM, 8)}`;
+      token = `${profile.canaryPrefix}${randomChars(ALNUM, 8)}`;
       break;
   }
 
@@ -95,22 +87,18 @@ export async function issueHoneytoken(
   return token;
 }
 
-const STATIC_TOKEN_PATTERNS = [
-  /CLDK[A-Z0-9]{16}/g,
-  /eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.[A-Za-z0-9_-]+\.[0-9a-f]{32}/g,
-  /\/internal\/v2\/ops-[0-9a-f]{10}/gi,
-  /AUD-CHK-[A-Z0-9]{8}/g,
-];
+const JWT_TOKEN_PATTERN =
+  /eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.[A-Za-z0-9_-]+\.[0-9a-f]{32}/g;
 
 /**
- * Extracts any issued honeytokens or dynamic decoy paths from
- * the incoming request (URL, query string, headers, and body preview).
+ * Extracts any deployment-specific honeytokens or polymorphic dynamic paths
+ * from the incoming request (URL, query string, headers, and body preview).
  */
 export function extractCandidateHoneytokens(
   url: string,
   headers: Headers,
   bodyText: string,
-  decoyKeyPrefix = 'sk_stg_',
+  profile: DeceptionProfile,
 ): string[] {
   const haystackParts = [url];
   headers.forEach((value, key) => {
@@ -121,9 +109,13 @@ export function extractCandidateHoneytokens(
   }
   const haystack = haystackParts.join('\n');
 
-  const prefix = normalizeDecoyKeyPrefix(decoyKeyPrefix);
-  const apiKeyPattern = new RegExp(`${escapeRegex(prefix)}[0-9a-f]{24}`, 'gi');
-  const patterns = [apiKeyPattern, ...STATIC_TOKEN_PATTERNS];
+  const patterns = [
+    new RegExp(`${escapeRegex(profile.apiKeyPrefix)}[0-9a-f]{24}`, 'gi'),
+    new RegExp(`${escapeRegex(profile.cloudKeyPrefix)}[A-Z0-9]{16}`, 'g'),
+    new RegExp(`${escapeRegex(profile.canaryPrefix)}[A-Z0-9]{8}`, 'g'),
+    new RegExp(`${escapeRegex(profile.dynamicPathBase)}[0-9a-f]{10}`, 'gi'),
+    JWT_TOKEN_PATTERN,
+  ];
 
   const found = new Set<string>();
   for (const pattern of patterns) {

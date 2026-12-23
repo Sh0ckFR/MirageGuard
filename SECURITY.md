@@ -18,6 +18,7 @@ MirageGuard is designed for **zero-friction, high-trust enterprise deployment** 
 
 ## 3. Admin Console, Client IP & Webhook Hardening
 
+- **Anti-Fingerprinting & Kerckhoffs Polymorphism**: MirageGuard never relies on security-by-obscurity. Every deployment derives unique dynamic paths, honeytoken prefixes, verification headers, MCP tool names, and breadcrumb headers from its secret `DECEPTION_SEED`, and automated tests enforce zero leakage of `mirage`, `decoy`, or `honeypot` identifiers in any attacker-facing response.
 - **Anti-Spoofing Client IP Extraction**: `X-Forwarded-For` is parsed right-to-left using `TRUSTED_PROXY_HOPS` (default `1`) so attackers cannot spoof identity via forged leftmost IPs behind NGINX, F5, HAProxy, AWS ALB, or Azure Front Door. Supports explicit CDN headers (`CLIENT_IP_HEADER`, e.g. `True-Client-IP`) and raw TCP socket fallback (`TRUST_PROXY_HEADERS="false"`).
 - **Least-Privilege SOC Auth**: Constant-time token verification (`constantTimeEqual`), `HttpOnly; SameSite=Strict` cookies (`Secure` on HTTPS), optional read-only `SIEM_API_TOKEN` restricted exclusively to telemetry/metrics endpoints, and `ALLOW_QUERY_TOKEN_AUTH="false"` to completely disable URL-token upgrades in strict production.
 - **Signed SOAR Webhooks**: Setting `WEBHOOK_SECRET` signs every outbound webhook payload with HMAC-SHA256 (`X-MirageGuard-Timestamp` + `X-MirageGuard-Signature: sha256=...`) to prevent replay and spoofing.

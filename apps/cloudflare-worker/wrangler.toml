@@ -19,6 +19,7 @@ ADMIN_TOKEN = "change-me-before-production"
 # or set it to your origin app URL (e.g. "https://origin.example.com") for Reverse Proxy mode.
 UPSTREAM_URL = ""
 DECOY_ORG_NAME = "Enterprise Cloud"
+# Set a secret DECEPTION_SEED via `wrangler secret put DECEPTION_SEED` for unique polymorphic decoys
 INJECT_BREADCRUMBS = "true"
 AI_MIRAGE = "false"
 TARPIT_ENABLED = "true"

@@ -15,10 +15,13 @@ import {
 import {
   extractCandidateHoneytokens,
   generateId,
-  normalizeDecoyKeyPrefix,
 } from './engine/honeytokens.js';
 import { matchLurePath } from './engine/lures.js';
 import { formatPrometheusMetrics } from './engine/metrics.js';
+import {
+  deriveDeceptionProfile,
+  generateDeceptionSeed,
+} from './engine/polymorph.js';
 import { proxyToUpstream } from './engine/proxy.js';
 import { generateMirageResponse } from './engine/scenarios.js';
 import { updateSessionScore } from './engine/scoring.js';
@@ -45,6 +48,11 @@ export { formatCefEvent, signWebhookPayload } from './engine/alerts.js';
 export { buildAnonymizedReport, lookupCollectiveFeed } from './engine/feed.js';
 export { matchLurePath } from './engine/lures.js';
 export { formatPrometheusMetrics } from './engine/metrics.js';
+export {
+  deriveDeceptionProfile,
+  generateDeceptionSeed,
+  type DeceptionProfile,
+} from './engine/polymorph.js';
 export { updateSessionScore } from './engine/scoring.js';
 
 const SESSION_COOKIE_NAME = 'mg_admin_session';
@@ -58,6 +66,11 @@ export function resolveConfig(
     input.trustedProxyHops >= 1
       ? Math.floor(input.trustedProxyHops)
       : 1;
+
+  const deceptionSeed = input.deceptionSeed?.trim() || generateDeceptionSeed();
+  const profile = deriveDeceptionProfile(deceptionSeed, {
+    decoyKeyPrefix: input.decoyKeyPrefix,
+  });
 
   return {
     upstreamUrl: input.upstreamUrl,
@@ -75,7 +88,9 @@ export function resolveConfig(
     structuredLogging: input.structuredLogging ?? false,
     onStructuredLog: input.onStructuredLog,
     decoyOrgName: input.decoyOrgName ?? 'Acme Cloud Corp',
-    decoyKeyPrefix: normalizeDecoyKeyPrefix(input.decoyKeyPrefix),
+    deceptionSeed,
+    decoyKeyPrefix: profile.apiKeyPrefix,
+    profile,
     aiResponder: input.aiResponder,
     tarpit: {
       enabled: input.tarpit?.enabled ?? true,
@@ -326,12 +341,12 @@ async function handleMirageInterception(
   }
 
   // 2. Match lure path & extract honeytokens from URL/headers (and body only when relevant)
-  const lure = matchLurePath(url.pathname);
+  const lure = matchLurePath(url.pathname, config.profile);
   let candidateTokens = extractCandidateHoneytokens(
     req.url,
     req.headers,
     '',
-    config.decoyKeyPrefix,
+    config.profile,
   );
   let requestBodyText = '';
 
@@ -344,7 +359,7 @@ async function handleMirageInterception(
           req.url,
           req.headers,
           requestBodyText,
-          config.decoyKeyPrefix,
+          config.profile,
         );
         candidateTokens = Array.from(new Set([...candidateTokens, ...bodyTokens]));
       }

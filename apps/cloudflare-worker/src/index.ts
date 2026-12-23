@@ -25,6 +25,7 @@ export interface Env {
   TRUSTED_PROXY_HOPS?: string;
   STRUCTURED_LOGS?: string;
   DECOY_ORG_NAME?: string;
+  DECEPTION_SEED?: string;
   DECOY_KEY_PREFIX?: string;
   INJECT_BREADCRUMBS?: string;
   TARPIT_ENABLED?: string;
@@ -106,6 +107,8 @@ export default {
         trustedProxyHops: Number(env.TRUSTED_PROXY_HOPS ?? '1') || 1,
         structuredLogging: env.STRUCTURED_LOGS === 'true',
         decoyOrgName: env.DECOY_ORG_NAME || 'Enterprise Cloud',
+        // Kerckhoffs seed: explicit DECEPTION_SEED, or derived consistently across all edge isolates from ADMIN_TOKEN
+        deceptionSeed: env.DECEPTION_SEED || `cf-worker-seed:${env.ADMIN_TOKEN || 'default'}`,
         decoyKeyPrefix: env.DECOY_KEY_PREFIX || undefined,
         injectBreadcrumbs: env.INJECT_BREADCRUMBS !== 'false',
         aiResponder: buildWorkersAiResponder(env),

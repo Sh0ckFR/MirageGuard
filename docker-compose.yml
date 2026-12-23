@@ -20,8 +20,13 @@ services:
       # or set e.g. http://your-app:3000 to protect an existing service:
       UPSTREAM_URL: "${UPSTREAM_URL:-}"
       DECOY_ORG_NAME: "${DECOY_ORG_NAME:-Acme Cloud Corp}"
-      # Optional polymorphic honeytoken prefix unique to your org (prevents static regex detection):
+      # Secret Kerckhoffs seed (recommended: `openssl rand -hex 32`) — makes paths, tokens, headers & MCP tools unique per org:
+      DECEPTION_SEED: "${DECEPTION_SEED:-}"
+      # Optional explicit honeytoken prefix override (auto-derived from DECEPTION_SEED if unset):
       DECOY_KEY_PREFIX: "${DECOY_KEY_PREFIX:-}"
+      # Optional OpenAI-compatible local LLM (Ollama / vLLM) for dynamic synthetic JSON on novel probes:
+      # LLM_API_URL: "http://ollama:11434/v1/chat/completions"
+      # LLM_MODEL: "llama3.1:8b"
       TRUST_PROXY_HEADERS: "${TRUST_PROXY_HEADERS:-true}"
       TRUSTED_PROXY_HOPS: "${TRUSTED_PROXY_HOPS:-1}"
       # CLIENT_IP_HEADER: "True-Client-IP"

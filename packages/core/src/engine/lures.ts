@@ -1,3 +1,5 @@
+import type { DeceptionProfile } from './polymorph.js';
+
 export interface LureMatch {
   scenario:
     | 'env_leak'
@@ -92,17 +94,49 @@ const EXACT_OR_PREFIX_LURES: Array<{
   },
 ];
 
+function escapeRegex(input: string): string {
+  return input.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 /**
  * Matches paths that legitimate human users never request, ensuring ~0 false positives.
+ * Also dynamically matches the deployment's secret polymorphic `dynamicPathBase`.
  */
-export function matchLurePath(pathname: string): LureMatch | null {
+export function matchLurePath(
+  pathname: string,
+  profile?: DeceptionProfile,
+): LureMatch | null {
   const normalized = pathname.replace(/\/{2,}/g, '/');
+
+  if (profile) {
+    const dynPattern = new RegExp(
+      `^${escapeRegex(profile.dynamicPathBase)}[0-9a-f]{10}(/.*)?$`,
+      'i',
+    );
+    if (dynPattern.test(normalized)) {
+      return { scenario: 'dynamic_chain', highValue: true };
+    }
+  }
+
   for (const lure of EXACT_OR_PREFIX_LURES) {
     if (lure.pattern.test(normalized)) {
       return { scenario: lure.scenario, highValue: lure.highValue };
     }
   }
   return null;
+}
+
+/**
+ * Builds deployment-unique breadcrumb headers derived from `DeceptionProfile`.
+ */
+export function buildDecoyResponseHeaders(
+  profile: DeceptionProfile,
+): Record<string, string> {
+  return {
+    [profile.specHeaderName]: '/api/internal/openapi.json',
+    [profile.agentHeaderName]: '/.well-known/agent.json',
+    [profile.gatewayHeaderName]: profile.gatewayHeaderValue,
+  };
 }
 
 /**

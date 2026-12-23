@@ -1,12 +1,65 @@
 import { serve } from '@hono/node-server';
 import {
   createMirageGuardApp,
+  type AiResponderFn,
   type FeedPolicy,
   type StateStore,
   type WebhookFormat,
 } from '@mirageguard/core';
 import { RedisStateStore } from './redis-store.js';
 import { createSelfHostedStore, SqliteStateStore } from './sqlite-store.js';
+
+function buildLocalLlmResponder(): AiResponderFn | undefined {
+  const url = process.env.LLM_API_URL?.trim();
+  if (!url) return undefined;
+  const model = process.env.LLM_MODEL?.trim() || 'llama3.1:8b';
+  const apiKey = process.env.LLM_API_KEY?.trim();
+
+  return async ({ method, pathname, decoyOrgName, adminPath }) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2500);
+    try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+
+      const res = await fetch(url, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          model,
+          temperature: 0.4,
+          max_tokens: 260,
+          messages: [
+            {
+              role: 'system',
+              content:
+                'Return valid JSON only (no markdown fences) simulating an internal staging microservice telemetry response. Never include real personal data.',
+            },
+            {
+              role: 'user',
+              content: `Organization: ${decoyOrgName}. Request: ${method} ${pathname}. Include a realistic "next_endpoint" field set to "${adminPath}/records?page=2".`,
+            },
+          ],
+        }),
+        signal: controller.signal,
+      });
+      if (!res.ok) return null;
+      const data = (await res.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+      const content = data.choices?.[0]?.message?.content?.trim();
+      if (!content) return null;
+      JSON.parse(content); // Ensure strict valid JSON before returning
+      return content;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+}
 
 const port = Number(process.env.PORT ?? '8080') || 8080;
 const host = process.env.HOST ?? '0.0.0.0';
@@ -100,7 +153,10 @@ if (store instanceof SqliteStateStore) {
   cleanupTimer.unref();
 }
 
-const { app } = createMirageGuardApp(
+const deceptionSeed = process.env.DECEPTION_SEED?.trim() || undefined;
+const aiResponder = buildLocalLlmResponder();
+
+const { app, config } = createMirageGuardApp(
   {
     upstreamUrl,
     adminPath,
@@ -117,7 +173,9 @@ const { app } = createMirageGuardApp(
     },
     structuredLogging,
     decoyOrgName: process.env.DECOY_ORG_NAME ?? 'Acme Cloud Corp',
+    deceptionSeed,
     decoyKeyPrefix: process.env.DECOY_KEY_PREFIX || undefined,
+    aiResponder,
     injectBreadcrumbs: process.env.INJECT_BREADCRUMBS !== 'false',
     semanticCanary: process.env.SEMANTIC_CANARY !== 'false',
     tarpit: {
@@ -171,6 +229,12 @@ const server = serve({ fetch: app.fetch, port, hostname: host }, () => {
     }`,
   );
   console.log(`  SIEM Token:  ${siemApiToken ? 'Enabled (least-privilege read-only)' : 'Shared with ADMIN_TOKEN'}`);
+  console.log(
+    `  Deception:   Polymorphic (${deceptionSeed ? 'secret DECEPTION_SEED' : 'ephemeral seed'}, prefix=${config.profile.apiKeyPrefix}, path=${config.profile.dynamicPathBase}*)`,
+  );
+  if (aiResponder) {
+    console.log(`  Hybrid LLM:  Enabled (${process.env.LLM_API_URL})`);
+  }
   console.log(`  JSON Logs:   ${structuredLogging ? 'Enabled (stdout)' : 'Disabled'}`);
   console.log(`  Feed Policy: ${feedPolicy}${process.env.FEED_URL ? ` (${process.env.FEED_URL})` : ' (local)'}`);
   if (cloudflareWaf) {

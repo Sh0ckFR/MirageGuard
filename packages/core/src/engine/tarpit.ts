@@ -1,4 +1,5 @@
 import type { AttackerSession, TarpitConfig } from '../types.js';
+import type { DeceptionProfile } from './polymorph.js';
 
 let activeTarpitSlots = 0;
 
@@ -65,6 +66,7 @@ export function buildSyntheticAuditRecords(
   sessionId: string,
   page: number,
   targetKb: number,
+  profile?: DeceptionProfile,
 ): {
   page: number;
   next_cursor: string;
@@ -77,23 +79,34 @@ export function buildSyntheticAuditRecords(
   let approxBytes = 256;
   let index = (page - 1) * 25 + 1;
 
+  const services = profile?.labyrinthServices ?? [
+    'billing-sync',
+    'iam-federation',
+    'vault-proxy',
+    'ledger-worker',
+  ];
+  const shardPrefix = profile?.labyrinthShardPrefix ?? 'shard';
+  const summaryPrefix =
+    profile?.labyrinthSummaryPrefix ?? 'Periodic reconciliation completed for';
+  const totalEstimated = profile?.labyrinthTotalEstimated ?? 14820;
+  const primaryRegion = profile?.envRegion ?? 'eu-west-1';
+  const regions = [primaryRegion, 'eu-central-1', 'us-east-1'];
+
   while (approxBytes < maxBytes && records.length < 120) {
     const rec = {
       event_id: `evt_${sessionId.slice(-6)}_${page}_${index}`,
-      tenant: `corp-shard-${(index % 9) + 1}`,
-      service: ['billing-sync', 'iam-federation', 'vault-proxy', 'ledger-worker'][
-        index % 4
-      ],
+      tenant: `${shardPrefix}-${(index % 9) + 1}`,
+      service: services[index % services.length],
       status: index % 7 === 0 ? 'partial_sync_retry' : 'verified',
-      region: ['eu-west-1', 'eu-central-1', 'us-east-1'][index % 3],
+      region: regions[index % regions.length],
       checksum: `sha256:${((index * 2654435761) >>> 0).toString(16).padStart(8, '0')}a9f4c2e1`,
       trace_context: {
         parent_span: `sp_${page}_${index}_root`,
-        upstream_route: `/api/v2/audit/partition-${(index % 12) + 1}/details`,
+        upstream_route: `/api/v2/audit/${shardPrefix}-${(index % 12) + 1}/details`,
         latency_ms: 42 + (index % 190),
         policy_version: `2026.12.${(index % 20) + 1}`,
       },
-      summary: `Periodic compliance reconciliation completed for partition ${index}; next verification window queued on internal node.`,
+      summary: `${summaryPrefix} ${shardPrefix} ${index}; next checkpoint queued on internal node.`,
     };
     approxBytes += JSON.stringify(rec).length + 2;
     records.push(rec);
@@ -104,7 +117,7 @@ export function buildSyntheticAuditRecords(
     page,
     next_cursor: `cur_${sessionId.slice(-6)}_p${page + 1}`,
     has_more: true,
-    total_estimated: 14820,
+    total_estimated: totalEstimated,
     records,
   };
 }

@@ -4,6 +4,7 @@
 #   kubectl create namespace mirageguard
 #   kubectl -n mirageguard create secret generic mirageguard-secrets \
 #     --from-literal=ADMIN_TOKEN="$(openssl rand -hex 32)" \
+#     --from-literal=DECEPTION_SEED="$(openssl rand -hex 32)" \
 #     --from-literal=SIEM_API_TOKEN="$(openssl rand -hex 32)" \
 #     --from-literal=WEBHOOK_SECRET="$(openssl rand -hex 32)" \
 #     --from-literal=REDIS_URL="redis://redis.mirageguard.svc.cluster.local:6379/0"
@@ -56,8 +57,12 @@ spec:
               value: ""
             - name: DECOY_ORG_NAME
               value: "Enterprise Cloud"
-            - name: DECOY_KEY_PREFIX
-              value: "corp_stg_"
+            - name: DECEPTION_SEED
+              valueFrom:
+                secretKeyRef:
+                  name: mirageguard-secrets
+                  key: DECEPTION_SEED
+                  optional: true
             - name: ALLOW_QUERY_TOKEN_AUTH
               value: "false"
             - name: TRUST_PROXY_HEADERS

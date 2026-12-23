@@ -7,6 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import {
   createMirageGuardApp,
+  deriveDeceptionProfile,
   extractClientIp,
   MemoryStateStore,
   signWebhookPayload,
@@ -414,18 +415,29 @@ test('RedisStateStore shares cross-IP honeytoken correlation across multiple Kub
     assert.equal(await podAStore.ping(), true);
     assert.equal(await podBStore.ping(), true);
 
-    const podA = createMirageGuardApp({ tarpit: { enabled: false } }, podAStore);
-    const podB = createMirageGuardApp({ tarpit: { enabled: false } }, podBStore);
+    const sharedSeed = 'k8s-cluster-shared-secret-seed-2026';
+    const podA = createMirageGuardApp(
+      { deceptionSeed: sharedSeed, tarpit: { enabled: false } },
+      podAStore,
+    );
+    const podB = createMirageGuardApp(
+      { deceptionSeed: sharedSeed, tarpit: { enabled: false } },
+      podBStore,
+    );
 
-    // Step 1: Attacker hits Pod A and gets a session-unique honeytoken
+    // Step 1: Attacker hits Pod A and gets a session-unique polymorphic honeytoken
     const envRes = await podA.app.fetch(
       new Request('http://k8s.corp.test/.env.bak', {
         headers: { 'X-Forwarded-For': '203.0.113.10' },
       }),
     );
     const envText = await envRes.text();
-    const apiKey = envText.match(/INTERNAL_SERVICE_API_KEY=([^\r\n]+)/)?.[1]?.trim();
-    const adminPath = envText.match(/INTERNAL_ADMIN_PATH=([^\r\n]+)/)?.[1]?.trim();
+    const apiKey = envText
+      .match(new RegExp(`${podA.config.profile.envApiKeyName}=([^\\r\\n]+)`))?.[1]
+      ?.trim();
+    const adminPath = envText
+      .match(new RegExp(`${podA.config.profile.envAdminPathName}=([^\\r\\n]+)`))?.[1]
+      ?.trim();
     assert.ok(apiKey && adminPath);
 
     await new Promise((r) => setTimeout(r, 110));
@@ -497,10 +509,17 @@ test('stealth anti-fingerprinting: no decoy, health, or block response leaks Mir
     { path: '/api/internal/mcp', ip: '203.0.113.60' },
     { path: '/api/internal/openapi.json', ip: '203.0.113.60' },
     { path: '/internal/admin', ip: '203.0.113.60' },
+    { path: '/latest/meta-data', ip: '203.0.113.60' },
+    { path: '/actuator/env', ip: '203.0.113.60' },
+    { path: '/.git/config', ip: '203.0.113.60' },
+    { path: '/graphql/internal', ip: '203.0.113.60' },
+    { path: '/v1/models', ip: '203.0.113.60' },
+    { path: '/.well-known/internal-openid-configuration', ip: '203.0.113.60' },
     { path: '/health', ip: '203.0.113.60' },
     { path: '/api/orders', ip: '45.155.205.20' }, // Tier-2 403 block
   ];
 
+  const forbiddenTerms = ['mirage', 'decoy', 'honeypot', 'honeytoken', 'mg_live_', 'mgcloud'];
   for (const item of pathsToCheck) {
     const res = await app.fetch(
       new Request(`http://corp.test${item.path}`, {
@@ -513,28 +532,21 @@ test('stealth anti-fingerprinting: no decoy, health, or block response leaks Mir
       .join('\n');
     const combined = `${headersDump}\n${body}`.toLowerCase();
 
-    assert.equal(
-      combined.includes('mirage'),
-      false,
-      `Response for ${item.path} must not leak "mirage" fingerprint`,
-    );
-    assert.equal(
-      combined.includes('mg_live_'),
-      false,
-      `Response for ${item.path} must not leak "mg_live_" prefix`,
-    );
-    assert.equal(
-      combined.includes('mgcloud'),
-      false,
-      `Response for ${item.path} must not leak "mgcloud" prefix`,
-    );
+    for (const term of forbiddenTerms) {
+      assert.equal(
+        combined.includes(term),
+        false,
+        `Response for ${item.path} must not leak "${term}" fingerprint`,
+      );
+    }
   }
 });
 
 test('polymorphic decoyKeyPrefix customizes honeytoken format per enterprise and tracks cross-IP pivot', async () => {
   const store = new MemoryStateStore();
-  const { app } = createMirageGuardApp(
+  const { app, config } = createMirageGuardApp(
     {
+      deceptionSeed: 'acme-enterprise-secret-seed-01',
       decoyKeyPrefix: 'acme_prod',
       tarpit: { enabled: false },
     },
@@ -547,9 +559,10 @@ test('polymorphic decoyKeyPrefix customizes honeytoken format per enterprise and
     }),
   );
   const envText = await envRes.text();
-  const apiKey = envText.match(/INTERNAL_SERVICE_API_KEY=([^\r\n]+)/)?.[1]?.trim();
+  const apiKey = envText
+    .match(new RegExp(`${config.profile.envApiKeyName}=([^\\r\\n]+)`))?.[1]
+    ?.trim();
   assert.ok(apiKey && apiKey.startsWith('acme_prod_'), `expected acme_prod_ prefix, got ${apiKey}`);
-  assert.equal(envText.includes('sk_stg_'), false);
 
   await new Promise((r) => setTimeout(r, 110));
 
@@ -568,4 +581,19 @@ test('polymorphic decoyKeyPrefix customizes honeytoken format per enterprise and
   assert.ok(session);
   assert.equal(session.classification, 'CONFIRMED_AI_AGENT');
   assert.ok(session.relatedIps.includes('203.0.113.32'));
+});
+
+test('Kerckhoffs DECEPTION_SEED generates distinct unguessable profiles per enterprise', () => {
+  const profileA1 = deriveDeceptionProfile('enterprise-alpha-secret-9981');
+  const profileA2 = deriveDeceptionProfile('enterprise-alpha-secret-9981');
+  const profileB = deriveDeceptionProfile('enterprise-beta-secret-4417');
+
+  // Deterministic across Kubernetes replicas sharing the same DECEPTION_SEED
+  assert.deepEqual(profileA1, profileA2);
+
+  // Different deployments share no static dynamic path, cloud prefix, canary prefix, or audit count
+  assert.notEqual(profileA1.dynamicPathBase, profileB.dynamicPathBase);
+  assert.notEqual(profileA1.cloudKeyPrefix, profileB.cloudKeyPrefix);
+  assert.notEqual(profileA1.canaryPrefix, profileB.canaryPrefix);
+  assert.notEqual(profileA1.labyrinthTotalEstimated, profileB.labyrinthTotalEstimated);
 });

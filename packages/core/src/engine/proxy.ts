@@ -1,7 +1,6 @@
 import type { MirageGuardConfig } from '../types.js';
 import {
-  DECOY_RESPONSE_HEADERS,
-  HTML_BREADCRUMB_COMMENT,
+  buildDecoyResponseHeaders,
   ROBOTS_DECOY_ENTRIES,
 } from './lures.js';
 
@@ -70,7 +69,7 @@ async function decorateLegitimateResponse(
 ): Promise<Response> {
   const headers = new Headers(res.headers);
   if (config.injectBreadcrumbs) {
-    for (const [k, v] of Object.entries(DECOY_RESPONSE_HEADERS)) {
+    for (const [k, v] of Object.entries(buildDecoyResponseHeaders(config.profile))) {
       if (!headers.has(k)) {
         headers.set(k, v);
       }
@@ -102,9 +101,10 @@ async function decorateLegitimateResponse(
 
   if (config.injectBreadcrumbs && contentType.includes('text/html') && res.ok) {
     const html = await res.text();
+    const breadcrumb = config.profile.htmlBreadcrumbComment;
     const injected = html.includes('</head>')
-      ? html.replace('</head>', `${HTML_BREADCRUMB_COMMENT}\n</head>`)
-      : `${html}\n${HTML_BREADCRUMB_COMMENT}`;
+      ? html.replace('</head>', `${breadcrumb}\n</head>`)
+      : `${html}\n${breadcrumb}`;
     headers.delete('content-length');
     return new Response(injected, {
       status: res.status,
@@ -131,7 +131,7 @@ function renderStandalonePortal(request: Request, config: MirageGuardConfig): Re
       status: 200,
       headers: {
         'Content-Type': 'text/plain; charset=utf-8',
-        ...DECOY_RESPONSE_HEADERS,
+        ...buildDecoyResponseHeaders(config.profile),
       },
     });
   }
@@ -149,7 +149,7 @@ function renderStandalonePortal(request: Request, config: MirageGuardConfig): Re
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${config.decoyOrgName} — Portal</title>
-  ${config.injectBreadcrumbs ? HTML_BREADCRUMB_COMMENT : ''}
+  ${config.injectBreadcrumbs ? config.profile.htmlBreadcrumbComment : ''}
 </head>
 <body style="font-family:system-ui,-apple-system,sans-serif;background:#0b1120;color:#e2e8f0;display:grid;place-items:center;min-height:100vh;margin:0;">
   <main style="max-width:560px;padding:2.5rem;border:1px solid #1e293b;border-radius:16px;background:#0f172a;">
@@ -159,7 +159,7 @@ function renderStandalonePortal(request: Request, config: MirageGuardConfig): Re
       All public web portals are operational. Authenticated partner API traffic is routed through our edge gateway.
     </p>
     <p style="margin-top:1.5rem;font-size:.85rem;color:#64748b;">
-      Status: <strong style="color:#4ade80;">Operational</strong> &middot; Region: <code>eu-west</code>
+      Status: <strong style="color:#4ade80;">Operational</strong> &middot; Region: <code>${config.profile.envRegion}</code>
     </p>
   </main>
 </body>
@@ -169,7 +169,7 @@ function renderStandalonePortal(request: Request, config: MirageGuardConfig): Re
     status: 200,
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
-      ...(config.injectBreadcrumbs ? DECOY_RESPONSE_HEADERS : {}),
+      ...(config.injectBreadcrumbs ? buildDecoyResponseHeaders(config.profile) : {}),
     },
   });
 }

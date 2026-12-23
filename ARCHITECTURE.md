@@ -16,7 +16,7 @@ MirageGuard is built around a **WinterCG-compliant single-core architecture** so
 Traditional honeypots suffer from alert fatigue because internet-wide scanners hit `/.env` and `/wp-login.php` continuously. MirageGuard isolates **autonomous offensive AI agents** (such as ARTEX, HexStrike, and CyberStrikeAI) by measuring **closed-loop reasoning**:
 
 1. **Zero-False-Positive Lures**: Paths never requested by normal users (`/.env.bak`, `/api/internal/openapi.json`, `/api/internal/mcp`, `/.well-known/agent.json`, `/v1/models`, `/.git/config`, `/actuator/env`).
-2. **Session-Bound Stealth Artifacts**: Every lured session receives unique synthetic tokens (`sk_stg_...`, `CLDK...`, JWTs, `/internal/v2/ops-<hex>`) with zero `MirageGuard` fingerprints in payloads, headers, or error responses.
+2. **Kerckhoffs Polymorphic Artifacts (`DECEPTION_SEED`)**: Security never relies on hiding MirageGuard's open-source code. Each deployment derives a unique `DeceptionProfile` from its secret `DECEPTION_SEED` — randomizing dynamic path structures, API/cloud/canary token prefixes, verification header names, `.env` variable names, MCP tool names, breadcrumb headers, and labyrinth vocabulary with zero static fingerprints across installations.
 3. **Closed-Loop Proof**:
    - `BASIC_SCANNER`: Hits static decoys, never parses/uses the returned unique tokens or paths.
    - `HUMAN_PROBE`: Parses an artifact and follows up after human think-time (`> 15s`).
@@ -27,7 +27,7 @@ Traditional honeypots suffer from alert fatigue because internet-wide scanners h
 
 - **Deterministic Core ($0 cost, <1 ms CPU)**: Generates coherent staging configs, sprawling OpenAPI 3.1 specs, MCP JSON-RPC 2.0 tool servers, and paginated synthetic reconciliation records.
 - **Anti-DoS Bounded Tarpit**: Non-blocking progressive delay (`baseDelayMs` → `maxDelayMs`) capped at `maxConcurrentTarpits` concurrent slots.
-- **Optional Hybrid AI (`aiResponder`)**: On Cloudflare Workers, enabling `AI_MIRAGE="true"` with the `AI` binding uses free daily Workers AI neurons (`@cf/meta/llama-3.1-8b-instruct-fast`) to synthesize dynamic JSON for novel unknown probes, always falling back safely to deterministic generation on error.
+- **Optional Hybrid AI (`aiResponder`)**: On Cloudflare Workers (`AI_MIRAGE="true"` with `AI` binding) or self-hosted Docker/K8s (`LLM_API_URL` pointing to Ollama, vLLM, or any OpenAI-compatible endpoint), MirageGuard can synthesize dynamic JSON for novel unknown probes, always falling back safely to the polymorphic deterministic generator on error.
 
 ## 4. Zero-Infra Collective Threat Intelligence (GitOps)
 

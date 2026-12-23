@@ -1,3 +1,5 @@
+import type { DeceptionProfile } from './engine/polymorph.js';
+
 export type ThreatClassification =
   | 'BENIGN'
   | 'BASIC_SCANNER'
@@ -116,9 +118,13 @@ export interface MirageGuardConfig {
   onStructuredLog?: (entry: StructuredLogEntry) => void;
   /** Custom brand name shown in decoy artifacts (generic by default) */
   decoyOrgName: string;
-  /** Custom polymorphic prefix for synthetic API key honeytokens (default: "sk_stg_") */
+  /** Secret per-deployment seed (Kerckhoffs's principle) driving polymorphic decoys */
+  deceptionSeed: string;
+  /** Custom polymorphic prefix for synthetic API key honeytokens (derived from seed if omitted) */
   decoyKeyPrefix: string;
-  /** Optional lightweight LLM responder (e.g. Cloudflare Workers AI free tier) for novel routes */
+  /** Derived polymorphic deception profile for this deployment */
+  profile: DeceptionProfile;
+  /** Optional lightweight LLM responder (Workers AI or OpenAI-compatible local LLM) for novel routes */
   aiResponder?: AiResponderFn;
   tarpit: TarpitConfig;
   feed: CollectiveFeedConfig;
@@ -127,7 +133,7 @@ export interface MirageGuardConfig {
 
 export type PartialMirageGuardConfig = Omit<
   Partial<MirageGuardConfig>,
-  'tarpit' | 'feed' | 'alerts'
+  'tarpit' | 'feed' | 'alerts' | 'profile'
 > & {
   tarpit?: Partial<TarpitConfig>;
   feed?: Partial<CollectiveFeedConfig>;
