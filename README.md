@@ -39,21 +39,36 @@ Autonomous offensive AI agents (ARTEX, HexStrike, CyberStrikeAI & co) no longer 
 MirageGuard runs an **Offensive Turing Test** on suspicious traffic without ever touching legitimate users:
 
 ```mermaid
-flowchart LR
-    T[Incoming Traffic] --> C{Normal Route or<br/>Decoy Surface?}
+flowchart TD
+    IN(["Incoming Request"]) --> ROUTE{"Normal route or decoy?"}
 
-    C -->|Normal Route| U[Legitimate User]
-    U --> O[Pass-Through to Origin<br/>Zero Interference]
+    ROUTE -->|"Normal route"| USER["Legitimate User\nPass-through to origin · Zero friction"]
+    ROUTE -->|"Decoy hit\n/.env.bak · /mcp · /openapi.json"| DECOY["Serve Session-Unique Honeytoken\n& Dynamic Internal Path"]
 
-    C -->|Decoy Hit<br/>.env.bak / MCP / OpenAPI| L[Serve Session-Unique<br/>Honeytoken & Dynamic Path]
-    L --> R{Does Client Parse &<br/>Chain at Machine Speed?}
+    DECOY --> TEST{"Offensive Turing Test\nParses & chains at machine speed?"}
 
-    R -->|No — Moves On| S[BASIC_SCANNER<br/>Logged · No Alert Fatigue]
-    R -->|Yes — Reuses Token /<br/>Pivots IP / Calls MCP| A[CONFIRMED_AI_AGENT]
+    TEST -->|"No · Moves on"| SCAN["BASIC_SCANNER\nLogged quietly · No alert fatigue"]
+    TEST -->|"Yes · Reuses token,\npivots IP, or calls MCP"| AGENT["CONFIRMED_AI_AGENT"]
 
-    A --> M[Stateful Mirage Labyrinth<br/>+ Bounded Anti-DoS Tarpit]
-    A --> W[Prometheus · JSON Logs · CEF<br/>HMAC SOAR · Slack · Auto-WAF]
-    A -.->|Opt-in Anonymized| F[Collective Threat Feed<br/>21-Day TTL · Anti-Sybil]
+    AGENT --> TRAP["Stateful Mirage Labyrinth\n+ Anti-DoS Tarpit"]
+    AGENT --> SOC["SOC · Prometheus · CEF\nHMAC SOAR · Auto-WAF"]
+    AGENT -.->|"Opt-in anonymized"| FEED["Collective Threat Feed\n21-Day TTL · Anti-Sybil"]
+
+    classDef entry fill:#0f172a,stroke:#38bdf8,stroke-width:2px,color:#f8fafc
+    classDef decision fill:#1e293b,stroke:#94a3b8,stroke-width:1.5px,color:#f8fafc
+    classDef ok fill:#052e16,stroke:#22c55e,stroke-width:2px,color:#dcfce7
+    classDef decoy fill:#172554,stroke:#60a5fa,stroke-width:2px,color:#dbeafe
+    classDef warn fill:#451a03,stroke:#f59e0b,stroke-width:2px,color:#fef3c7
+    classDef danger fill:#450a0a,stroke:#ef4444,stroke-width:2px,color:#fee2e2
+    classDef action fill:#1e1b4b,stroke:#818cf8,stroke-width:1.5px,color:#e0e7ff
+
+    class IN entry
+    class ROUTE,TEST decision
+    class USER ok
+    class DECOY decoy
+    class SCAN warn
+    class AGENT danger
+    class TRAP,SOC,FEED action
 ```
 
 ### Traffic Classification at a Glance
