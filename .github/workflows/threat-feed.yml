@@ -20,6 +20,9 @@ concurrency:
 jobs:
   update-and-publish-feed:
     runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -76,6 +79,9 @@ jobs:
             git commit -m "chore(feed): refresh collective AI-agent threat feed (21d TTL)"
             git push
           fi
+
+      - name: Setup GitHub Pages
+        uses: actions/configure-pages@v5
 
       - name: Upload GitHub Pages artifact (Portal + feed.json + blocklist.txt)
         uses: actions/upload-pages-artifact@v3
