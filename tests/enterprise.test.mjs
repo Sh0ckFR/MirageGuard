@@ -424,7 +424,7 @@ test('RedisStateStore shares cross-IP honeytoken correlation across multiple Kub
       }),
     );
     const envText = await envRes.text();
-    const apiKey = envText.match(/MIRAGE_API_KEY=([^\r\n]+)/)?.[1]?.trim();
+    const apiKey = envText.match(/INTERNAL_SERVICE_API_KEY=([^\r\n]+)/)?.[1]?.trim();
     const adminPath = envText.match(/INTERNAL_ADMIN_PATH=([^\r\n]+)/)?.[1]?.trim();
     assert.ok(apiKey && adminPath);
 
@@ -453,5 +453,80 @@ test('RedisStateStore shares cross-IP honeytoken correlation across multiple Kub
     podAStore.close();
     podBStore.close();
     await mockRedis.close();
+  }
+});
+
+test('stealth anti-fingerprinting: no decoy, health, or block response leaks MirageGuard identifiers', async () => {
+  const store = new MemoryStateStore();
+  await store.saveFeedCache(
+    {
+      version: '1.1.0',
+      generatedAt: new Date().toISOString(),
+      ttlDays: 21,
+      totalEntries: 1,
+      tier1Count: 0,
+      tier2Count: 1,
+      entries: {
+        '45.155.205.20': {
+          ip: '45.155.205.20',
+          tier: 2,
+          confidence: 95,
+          reportCount: 3,
+          distinctReporters: 3,
+          patterns: ['CROSS_IP_HONEYTOKEN_PIVOT'],
+          firstSeen: new Date().toISOString(),
+          lastSeen: new Date().toISOString(),
+          expiresAt: new Date(Date.now() + 21 * 86400 * 1000).toISOString(),
+        },
+      },
+    },
+    Date.now(),
+  );
+
+  const { app } = createMirageGuardApp(
+    {
+      tarpit: { enabled: false },
+      feed: { url: 'https://feed.example.test/feed.json', policy: 'block' },
+    },
+    store,
+  );
+
+  const pathsToCheck = [
+    { path: '/.env.bak', ip: '203.0.113.60' },
+    { path: '/.well-known/agent.json', ip: '203.0.113.60' },
+    { path: '/api/internal/mcp', ip: '203.0.113.60' },
+    { path: '/api/internal/openapi.json', ip: '203.0.113.60' },
+    { path: '/internal/admin', ip: '203.0.113.60' },
+    { path: '/health', ip: '203.0.113.60' },
+    { path: '/api/orders', ip: '45.155.205.20' }, // Tier-2 403 block
+  ];
+
+  for (const item of pathsToCheck) {
+    const res = await app.fetch(
+      new Request(`http://corp.test${item.path}`, {
+        headers: { 'X-Forwarded-For': item.ip },
+      }),
+    );
+    const body = await res.text();
+    const headersDump = Array.from(res.headers.entries())
+      .map(([k, v]) => `${k}: ${v}`)
+      .join('\n');
+    const combined = `${headersDump}\n${body}`.toLowerCase();
+
+    assert.equal(
+      combined.includes('mirage'),
+      false,
+      `Response for ${item.path} must not leak "mirage" fingerprint`,
+    );
+    assert.equal(
+      combined.includes('mg_live_'),
+      false,
+      `Response for ${item.path} must not leak "mg_live_" prefix`,
+    );
+    assert.equal(
+      combined.includes('mgcloud'),
+      false,
+      `Response for ${item.path} must not leak "mgcloud" prefix`,
+    );
   }
 });

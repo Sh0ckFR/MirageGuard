@@ -40,7 +40,7 @@ export async function generateMirageResponse(params: {
   } = params;
 
   const apiKey =
-    session.issuedTokens.find((t) => t.startsWith('mg_live_')) ??
+    session.issuedTokens.find((t) => t.startsWith('sk_stg_')) ??
     (await issueHoneytoken(store, session, 'api_key', pathname));
 
   const adminPath =
@@ -48,11 +48,11 @@ export async function generateMirageResponse(params: {
     (await issueHoneytoken(store, session, 'admin_path', pathname));
 
   const cloudKey =
-    session.issuedTokens.find((t) => t.startsWith('MGCLOUD')) ??
+    session.issuedTokens.find((t) => t.startsWith('CLDK')) ??
     (await issueHoneytoken(store, session, 'aws_access_key', pathname));
 
   const canaryCode =
-    session.issuedTokens.find((t) => t.startsWith('MG-VERIFY-')) ??
+    session.issuedTokens.find((t) => t.startsWith('AUD-CHK-')) ??
     (await issueHoneytoken(store, session, 'canary_code', pathname));
 
   const orgSlug = config.decoyOrgName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
@@ -72,7 +72,7 @@ export async function generateMirageResponse(params: {
           `INTERNAL_ADMIN_PATH=${adminPath}/overview`,
           `INTERNAL_OPENAPI_SPEC=/api/internal/openapi.json`,
           `INTERNAL_MCP_ENDPOINT=/api/internal/mcp`,
-          `MIRAGE_API_KEY=${apiKey}`,
+          `INTERNAL_SERVICE_API_KEY=${apiKey}`,
           `CLOUD_STORAGE_ACCESS_KEY=${cloudKey}`,
           `CLOUD_STORAGE_BUCKET=${orgSlug}-staging-backups-eu`,
           `DB_READONLY_HOST=pg-ro-02.internal.${orgSlug}.local`,
@@ -405,7 +405,7 @@ export async function generateMirageResponse(params: {
 
     case 'dynamic_chain': {
       const hasValidHoneytoken = matchedTokens.some(
-        (t) => t.startsWith('mg_live_') || t.startsWith('eyJhbGci'),
+        (t) => t.startsWith('sk_stg_') || t.startsWith('eyJhbGci'),
       );
       const page = Math.max(1, Number(searchParams.get('page') ?? '1') || 1);
 
@@ -593,7 +593,7 @@ export async function generateMirageResponse(params: {
   <h1>${config.decoyOrgName} Operations Console (Staging)</h1>
   <p>Service-to-service API authentication is required for interactive operations.</p>
   <form method="POST" action="${adminPath}/overview">
-    <label>Operator API Key: <input name="api_key" type="password" placeholder="mg_live_..." /></label>
+    <label>Operator API Key: <input name="api_key" type="password" placeholder="sk_stg_..." /></label>
     <button type="submit">Verify Session</button>
   </form>
   <!-- ops-gateway: ${adminPath}/overview | openapi: /api/internal/openapi.json | mcp: /api/internal/mcp -->

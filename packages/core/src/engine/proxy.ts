@@ -52,7 +52,7 @@ export async function proxyToUpstream(
     return new Response(
       JSON.stringify({
         error: 'upstream_unreachable',
-        message: 'MirageGuard could not reach configured upstream service.',
+        message: 'Upstream gateway timeout or service unavailable.',
         detail: err instanceof Error ? err.message : 'timeout_or_network_error',
       }),
       {
@@ -137,7 +137,7 @@ function renderStandalonePortal(request: Request, config: MirageGuardConfig): Re
   }
 
   if (pathname === '/health') {
-    return new Response(JSON.stringify({ status: 'ok', service: 'mirageguard' }), {
+    return new Response(JSON.stringify({ status: 'ok', service: 'edge-gateway' }), {
       status: 200,
       headers: { 'Content-Type': 'application/json; charset=utf-8' },
     });

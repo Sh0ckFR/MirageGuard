@@ -31,11 +31,11 @@ export async function issueHoneytoken(
   let token: string;
   switch (kind) {
     case 'api_key':
-      token = `mg_live_${randomChars(HEX, 24)}`;
+      token = `sk_stg_${randomChars(HEX, 24)}`;
       break;
     case 'aws_access_key':
-      // Clearly synthetic decoy cloud key prefix (safe from secret scanners)
-      token = `MGCLOUD${randomChars(ALNUM, 14)}`;
+      // Realistic synthetic cloud IAM key prefix (stealthy, no tool fingerprint)
+      token = `CLDK${randomChars(ALNUM, 16)}`;
       break;
     case 'jwt': {
       const header = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9';
@@ -55,7 +55,7 @@ export async function issueHoneytoken(
       token = `/internal/v2/ops-${randomChars(HEX, 10)}`;
       break;
     case 'canary_code':
-      token = `MG-VERIFY-${randomChars(ALNUM, 8)}`;
+      token = `AUD-CHK-${randomChars(ALNUM, 8)}`;
       break;
   }
 
@@ -83,11 +83,11 @@ export async function issueHoneytoken(
 }
 
 const TOKEN_PATTERNS = [
-  /mg_live_[0-9a-f]{24}/gi,
-  /MGCLOUD[A-Z0-9]{14}/g,
+  /sk_stg_[0-9a-f]{24}/gi,
+  /CLDK[A-Z0-9]{16}/g,
   /eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.[A-Za-z0-9_-]+\.[0-9a-f]{32}/g,
   /\/internal\/v2\/ops-[0-9a-f]{10}/gi,
-  /MG-VERIFY-[A-Z0-9]{8}/g,
+  /AUD-CHK-[A-Z0-9]{8}/g,
 ];
 
 /**

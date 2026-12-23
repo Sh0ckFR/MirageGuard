@@ -76,7 +76,7 @@ test('Offensive Turing Test confirms autonomous AI agent on adaptive machine-spe
   );
   const envText = await envRes.text();
   const adminPath = envText.match(/INTERNAL_ADMIN_PATH=([^\r\n]+)/)?.[1]?.trim();
-  const apiKey = envText.match(/MIRAGE_API_KEY=([^\r\n]+)/)?.[1]?.trim();
+  const apiKey = envText.match(/INTERNAL_SERVICE_API_KEY=([^\r\n]+)/)?.[1]?.trim();
   assert.ok(adminPath && apiKey, 'decoy .env must contain session-bound path and key');
 
   await new Promise((r) => setTimeout(r, 120));
@@ -122,7 +122,7 @@ test('2026 AI-native lures (/.well-known/agent.json + MCP JSON-RPC) trap autonom
   assert.equal(cardRes.status, 200);
   const card = await cardRes.json();
   assert.equal(card.mcpEndpoint, '/api/internal/mcp');
-  assert.ok(card.authentication.stagingSandboxKey.startsWith('mg_live_'));
+  assert.ok(card.authentication.stagingSandboxKey.startsWith('sk_stg_'));
 
   await new Promise((r) => setTimeout(r, 110));
 
@@ -268,7 +268,7 @@ test('3-line Hono middleware protects an existing application transparently', as
     }),
   );
   assert.equal(trapRes.status, 200);
-  assert.ok((await trapRes.text()).includes('MIRAGE_API_KEY=mg_live_'));
+  assert.ok((await trapRes.text()).includes('INTERNAL_SERVICE_API_KEY=sk_stg_'));
 });
 
 test('native SQLite self-hosted store persists sessions across restarts', async () => {

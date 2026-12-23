@@ -16,7 +16,7 @@ MirageGuard is built around a **WinterCG-compliant single-core architecture** so
 Traditional honeypots suffer from alert fatigue because internet-wide scanners hit `/.env` and `/wp-login.php` continuously. MirageGuard isolates **autonomous offensive AI agents** (such as ARTEX, HexStrike, and CyberStrikeAI) by measuring **closed-loop reasoning**:
 
 1. **Zero-False-Positive Lures**: Paths never requested by normal users (`/.env.bak`, `/api/internal/openapi.json`, `/api/internal/mcp`, `/.well-known/agent.json`, `/v1/models`, `/.git/config`, `/actuator/env`).
-2. **Session-Bound Artifacts**: Every lured session receives unique synthetic tokens (`mg_live_...`, `MGCLOUD...`, JWTs, `/internal/v2/ops-<hex>`).
+2. **Session-Bound Stealth Artifacts**: Every lured session receives unique synthetic tokens (`sk_stg_...`, `CLDK...`, JWTs, `/internal/v2/ops-<hex>`) with zero `MirageGuard` fingerprints in payloads, headers, or error responses.
 3. **Closed-Loop Proof**:
    - `BASIC_SCANNER`: Hits static decoys, never parses/uses the returned unique tokens or paths.
    - `HUMAN_PROBE`: Parses an artifact and follows up after human think-time (`> 15s`).

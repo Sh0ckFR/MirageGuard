@@ -25,7 +25,7 @@ Open-source active deception proxy, honeytoken engine, and collective threat fee
 ## In 10 Seconds
 
 - **The Problem:** Autonomous offensive AI agents read HTTP responses, extract credentials, query MCP servers, and chain exploits at machine speed. Traditional WAFs only return `403` (pushing the agent elsewhere), while static honeypots create alert fatigue from blind scanners.
-- **What MirageGuard Does:** Serves realistic decoy endpoints containing **session-unique honeytokens**. Blind scanners ignore the response (`BASIC_SCANNER`). AI agents that parse and reuse the fake credential at machine speed are **mathematically confirmed (`CONFIRMED_AI_AGENT`)**, trapped in an endless synthetic labyrinth + anti-DoS tarpit, and reported to your SOC/SIEM/SOAR.
+- **What MirageGuard Does:** Serves stealthy, realistic decoy endpoints containing **session-unique honeytokens** (zero tool fingerprint). Blind scanners ignore the response (`BASIC_SCANNER`). Autonomous offensive agents (AI agents or adaptive multi-step exploit scripts) that parse and reuse the fake credential at machine speed trigger **closed-loop behavioral confirmation (`CONFIRMED_AI_AGENT`)**, get trapped in an endless synthetic labyrinth + anti-DoS tarpit, and alert your SOC/SIEM/SOAR.
 - **Enterprise-Ready & Sovereign:** 100% self-contained inside your own infrastructure (Kubernetes, Docker, NGINX/F5, or Cloudflare Workers). No central SaaS backend, air-gap compatible, fail-open by design.
 
 ---
@@ -78,7 +78,7 @@ flowchart TD
 
 | Pillar | What You Get |
 | :--- | :--- |
-| **~0% False Positives** | Proves closed-loop AI reasoning across classic (`/.env.bak`, OpenAPI, `.git`) and 2026 AI-native decoys (MCP JSON-RPC, Agent Cards, `/v1/models`) + cross-IP honeytoken correlation. |
+| **~0% False Positives & Stealthy** | Proves closed-loop adaptive reasoning across classic (`/.env.bak`, OpenAPI, `.git`) and 2026 AI-native decoys (MCP JSON-RPC, Agent Cards, `/v1/models`) + cross-IP honeytoken correlation — with zero `MirageGuard` fingerprint in any decoy payload, header, or error response. |
 | **Zero Production Risk** | Route only decoy paths via NGINX/F5/ALB/Ingress (*Selective Canary*), or run standalone. Concurrency-capped anti-DoS tarpit and fail-open timeouts. |
 | **No Vendor Lock-In** | One audited core runs on **Kubernetes HA (Redis)**, **Docker (SQLite)**, **Cloudflare Workers (KV)**, or **Hono middleware**. Non-root multi-arch GHCR images & `PodSecurity: restricted` manifests. |
 | **SOC & Observability Native** | Dark-mode SOC Console (`HttpOnly` cookies), read-only `SIEM_API_TOKEN`, Prometheus `/metrics`, JSON stdout logs, ArcSight CEF, HMAC-SHA256 signed SOAR webhooks, Slack/Discord, and optional Cloudflare Auto-WAF. |
@@ -204,7 +204,7 @@ Zero-infra threat intelligence compiled hourly by GitHub Actions — safelisted 
 
 - **Classic Enterprise Decoys:** `/.env.bak`, `/.git/config`, `/api/internal/openapi.json`, `/actuator/env`, `/latest/meta-data`, `/graphql/internal`, `/internal/admin`
 - **2026 AI-Native Decoys:** `/api/internal/mcp` (JSON-RPC 2.0 MCP tool server), `/.well-known/agent.json`, `/v1/models`, `/.well-known/internal-openid-configuration`
-- **Dynamic Session-Bound Traps:** `/internal/v2/ops-<hex>`, `/api/v2/{billing,iam,debug,vault,audit,tenants}/*`, synthetic tokens (`mg_live_...`, `MGCLOUD...`, JWTs)
+- **Dynamic Session-Bound Traps:** `/internal/v2/ops-<hex>`, `/api/v2/{billing,iam,debug,vault,audit,tenants}/*`, stealth synthetic tokens (`sk_stg_...`, `CLDK...`, JWTs, `AUD-CHK-...`) with zero tool fingerprint
 
 </details>
 
@@ -245,7 +245,7 @@ Zero-infra threat intelligence compiled hourly by GitHub Actions — safelisted 
 | `deploy/k8s/deployment.yaml` | Production Kubernetes manifests (`PodSecurity: restricted`, non-root, probes, `NetworkPolicy`) |
 | `deploy/nginx/selective-canary.conf` | Zero-risk NGINX / F5 / Ingress *Selective Canary Routing* config |
 | `scripts/` | Threat feed compiler, official CDN/crawler safelist sync, Mini-ARTEX live simulator |
-| `tests/` | Automated test suite (16 tests covering core, MCP, SIEM RBAC, XFF, HMAC, SQLite TTL, Redis HA, feed) |
+| `tests/` | Automated test suite (17 tests covering core, stealth anti-fingerprinting, MCP, SIEM RBAC, XFF, HMAC, SQLite TTL, Redis HA, feed) |
 
 ```bash
 npm run build       # Build core & server workspaces

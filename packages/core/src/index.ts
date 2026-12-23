@@ -316,8 +316,8 @@ async function handleMirageInterception(
     return new Response(
       JSON.stringify({
         error: 'forbidden',
-        code: 'MIRAGEGUARD_COLLECTIVE_BLOCK',
-        message: 'Access denied by collective offensive AI agent threat intelligence.',
+        code: 'ACCESS_DENIED',
+        message: 'Request blocked by edge security policy.',
       }),
       { status: 403, headers: { 'Content-Type': 'application/json; charset=utf-8' } },
     );
