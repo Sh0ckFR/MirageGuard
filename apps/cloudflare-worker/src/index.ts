@@ -184,7 +184,10 @@ export default {
           maxDelayMs: Number(env.TARPIT_MAX_DELAY_MS ?? '3000') || 3000,
         },
         feed: {
-          url: env.FEED_URL || undefined,
+          url:
+            env.FEED_URL === undefined
+              ? 'https://sh0ckfr.github.io/MirageGuard/feed.json'
+              : env.FEED_URL || undefined,
           policy: feedPolicy,
           reportEnabled: env.FEED_REPORT_ENABLED === 'true',
           reportUrl: env.FEED_REPORT_URL || undefined,

@@ -141,7 +141,11 @@ test('Cloudflare Worker 1-click package builds @mirageguard/core before deploy a
     'utf8',
   );
   assert.ok(rootWrangler.includes('main = "apps/cloudflare-worker/src/index.ts"'));
-  assert.ok(rootWrangler.includes('PASSTHROUGH_ORIGIN = "auto"'));
+  assert.equal(
+    /^\s*\[vars\]/m.test(rootWrangler),
+    false,
+    'Root wrangler.toml must not define [vars] so Cloudflare 1-click wizard shows zero clutter fields',
+  );
 
   const pkg = JSON.parse(
     fs.readFileSync(path.resolve(process.cwd(), 'apps/cloudflare-worker/package.json'), 'utf8'),
@@ -157,6 +161,10 @@ test('Cloudflare Worker 1-click package builds @mirageguard/core before deploy a
   );
   assert.ok(workerSrc.includes('PASSTHROUGH_ORIGIN'));
   assert.ok(workerSrc.includes('.workers.dev'));
+  assert.ok(
+    workerSrc.includes('https://sh0ckfr.github.io/MirageGuard/feed.json'),
+    'Worker must default FEED_URL in code when wrangler.toml has no [vars]',
+  );
 
   const readme = fs.readFileSync(path.resolve(process.cwd(), 'README.md'), 'utf8');
   assert.ok(

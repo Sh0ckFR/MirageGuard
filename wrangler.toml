@@ -2,38 +2,32 @@ name = "mirageguard"
 main = "apps/cloudflare-worker/src/index.ts"
 compatibility_date = "2026-01-01"
 
-# Root Wrangler config for 1-Click "Deploy to Cloudflare Workers" from the monorepo root
-# (keeps npm workspace resolution for @mirageguard/core intact).
+# Zero required configuration: all safe defaults live in apps/cloudflare-worker/src/index.ts
+# (PASSTHROUGH_ORIGIN="auto", CLIENT_IP_HEADER="cf-connecting-ip", SHADOW_ROUTES="false",
+#  TARPIT_ENABLED="true", FEED_URL="https://sh0ckfr.github.io/MirageGuard/feed.json", FEED_POLICY="mirage").
+# Leaving [vars] empty keeps Cloudflare's 1-click deploy wizard clean (no form clutter).
+#
+# After deploying:
+#   1. Add a strong secret `ADMIN_TOKEN` in Workers -> Settings -> Variables and Secrets
+#      to unlock the SOC Console at /__mirage/dashboard.
+#   2. Attach 1 or 50+ domains in Workers -> Settings -> Domains & Routes -> Add -> Route
+#      (e.g. `site1.com/*`, `site2.com/*`).
+#
 # Optional KV namespace for persistent state across edge isolates:
 # [[kv_namespaces]]
 # binding = "MIRAGE_KV"
 # id = "YOUR_KV_NAMESPACE_ID"
-
+#
 # Optional Cloudflare Workers AI binding (free daily neurons):
 # [ai]
 # binding = "AI"
-
-[vars]
-ADMIN_PATH = "/__mirage"
-# SOC Console stays CLOSED until you configure a strong secret via:
-#   Cloudflare Dashboard -> Workers -> mirageguard -> Settings -> Variables and Secrets -> ADMIN_TOKEN
-#   (or: npx wrangler secret put ADMIN_TOKEN)
-# Leave UPSTREAM_URL empty to protect 1 or 50+ Cloudflare domains with ONE Worker:
-#   PASSTHROUGH_ORIGIN = "auto" runs Standalone Canary on *.workers.dev, and automatically
-#   passes legitimate traffic to each domain's Cloudflare DNS origin when you attach custom
-#   domain Routes (e.g. site1.com/*, site2.com/*) in Workers -> Settings -> Domains & Routes.
-UPSTREAM_URL = ""
-PASSTHROUGH_ORIGIN = "auto"
-SHADOW_ROUTES = "false"
-DECOY_ORG_NAME = "Enterprise Cloud"
-CLIENT_IP_HEADER = "cf-connecting-ip"
-ALLOW_QUERY_TOKEN_AUTH = "false"
-AI_MIRAGE = "false"
-TARPIT_ENABLED = "true"
-TARPIT_MAX_DELAY_MS = "3000"
-FEED_URL = "https://sh0ckfr.github.io/MirageGuard/feed.json"
-FEED_POLICY = "mirage"
-FEED_REPORT_ENABLED = "false"
-FEED_REPORT_URL = ""
-WEBHOOK_FORMAT = "generic"
-CF_WAF_MODE = "managed_challenge"
+#
+# Optional overrides (set in Cloudflare Dashboard -> Variables and Secrets if needed):
+# [vars]
+# UPSTREAM_URL = ""
+# PASSTHROUGH_ORIGIN = "auto"
+# SHADOW_ROUTES = "false"
+# DECOY_ORG_NAME = "Enterprise Cloud"
+# FEED_POLICY = "mirage"
+# FEED_REPORT_ENABLED = "false"
+# WEBHOOK_FORMAT = "generic"
