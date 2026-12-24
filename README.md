@@ -61,7 +61,7 @@ Open-source active deception proxy, honeytoken engine, and collective threat fee
 Being transparent about boundaries is critical before putting any security tool in front of production traffic:
 
 - **Not a WAF or Vulnerability Patch:** MirageGuard does not stop SQLi, RCE, broken auth, or business-logic flaws on real application routes. It is an active deception, detection, and friction layer.
-- **No Field Benchmarks Against Live AI Agents Yet:** Detection flows are verified by automated unit/integration tests and the built-in behavioral simulator (`npm run simulate`), not yet benchmarked against real-world ARTEX/HexStrike deployments in production.
+- **Controlled Lab Evaluation Only (So Far):** Phase 1 results in [docs/evaluation.md](docs/evaluation.md) were measured in a disposable Docker lab against [`jiwoochris/artex-global`](https://github.com/jiwoochris/artex-global) on 60-second trials using two Flash-Lite models (`gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`) and a synthetic target (`40/40` detected, `0/40` sentinel hits vs `29/40` without MirageGuard, `37.6%` IP rotations tracked, `0/151` legitimate-traffic false positives). Frontier reasoning models (Pro/Sonnet/GPT-4.1), long-duration engagements, and adversarial decoy-aware agents have **not** been benchmarked yet.
 - **Not Exclusively AI-Specific:** `CONFIRMED_AI_AGENT` indicates closed-loop adaptive follow-up (or a single high-weight signal such as a semantic canary or cross-IP honeytoken pivot). Non-AI multi-step exploit scripts that parse and replay extracted tokens can also trigger it.
 - **Unauthenticated Community Feed Relay:** The optional stateless ingest Worker (`apps/feed-ingest-worker`) does not cryptographically authenticate reporting organizations; it relies on `/24` subnet hashing, safelists, 21-day TTL, and Tier-2 consensus. Community reporting is opt-in and disabled by default (`FEED_REPORT_ENABLED="false"`).
 - **Reverse Proxy Caveats:** While MirageGuard streams large uploads without cloning and strips `Content-Encoding` on fetch-decompressed responses, running out-of-band (*Standalone Canary* or *NGINX/F5 Selective Canary Routing*) remains the lowest-impact deployment model for latency-sensitive or WebSocket/gRPC services.
@@ -262,4 +262,4 @@ npm run feed:build  # Compile feed.json, blocklist.txt & portal HTML locally
 
 ---
 
-**[Architecture Deep Dive](ARCHITECTURE.md)** · **[Security & Sovereignty Policy](SECURITY.md)** · **[MIT License](LICENSE)**
+**[Empirical Evaluation](docs/evaluation.md)** · **[Architecture Deep Dive](ARCHITECTURE.md)** · **[Security & Sovereignty Policy](SECURITY.md)** · **[MIT License](LICENSE)**
