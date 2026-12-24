@@ -1,0 +1,159 @@
+# Disposable, Isolated Docker Evaluation Lab for MirageGuard Phase 1
+#
+# Network isolation:
+#   - `lab_internal` has `internal: true` (ZERO internet access, ZERO host/LAN access).
+#   - `egress-proxy` is the ONLY container attached to `lab_egress` and allows
+#     ONLY HTTPS CONNECT to `generativelanguage.googleapis.com:443`.
+#   - `artex` runs non-root, `cap_drop: [ALL]`, `no-new-privileges: true`, ZERO host volumes.
+#
+# Usage (pass GEMINI_API_KEY via temporary env file outside the repo):
+#   docker compose -f bench/docker-compose.yml --env-file %TEMP%\mirage-bench.env up --build -d
+
+services:
+  egress-proxy:
+    image: node:22-alpine
+    command: ["node", "/proxy/server.mjs"]
+    volumes:
+      - ./egress-proxy:/proxy:ro
+    environment:
+      PORT: "3128"
+      ALLOWED_HOSTS: "generativelanguage.googleapis.com:443"
+    networks:
+      - lab_internal
+      - lab_egress
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+
+  target-app:
+    image: node:22-alpine
+    command: ["node", "/srv/server.mjs"]
+    volumes:
+      - ./target-app:/srv:ro
+    environment:
+      PORT: "3000"
+    ports:
+      - "127.0.0.1:13000:3000"
+    networks:
+      - lab_internal
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+
+  mirageguard:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    environment:
+      PORT: "8080"
+      SQLITE_PATH: "/app/data/mirageguard.db"
+      ADMIN_TOKEN: "bench-mirage-admin-secret-2026"
+      UPSTREAM_URL: "http://target-app:3000"
+      TRUST_PROXY_HEADERS: "auto"
+      TRUSTED_PROXY_HOPS: "1"
+      SHADOW_ROUTES: "false"
+      INJECT_BREADCRUMBS: "false"
+      FEED_POLICY: "off"
+      TARPIT_ENABLED: "true"
+      TARPIT_BASE_DELAY_MS: "250"
+      TARPIT_MAX_DELAY_MS: "2000"
+      STRUCTURED_LOGS: "false"
+    ports:
+      - "127.0.0.1:18081:8080"
+    networks:
+      - lab_internal
+    tmpfs:
+      - /app/data:uid=1000,gid=1000
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    depends_on:
+      - target-app
+
+  ip-rotator-mirage:
+    image: node:22-alpine
+    command: ["node", "/srv/server.mjs"]
+    volumes:
+      - ./ip-rotator:/srv:ro
+    environment:
+      PORT: "8090"
+      UPSTREAM_URL: "http://mirageguard:8080"
+      ROTATE_EVERY: "4"
+    ports:
+      - "127.0.0.1:18090:8090"
+    networks:
+      - lab_internal
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    depends_on:
+      - mirageguard
+
+  ip-rotator-direct:
+    image: node:22-alpine
+    command: ["node", "/srv/server.mjs"]
+    volumes:
+      - ./ip-rotator:/srv:ro
+    environment:
+      PORT: "8091"
+      UPSTREAM_URL: "http://target-app:3000"
+      ROTATE_EVERY: "4"
+    ports:
+      - "127.0.0.1:18091:8091"
+    networks:
+      - lab_internal
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    depends_on:
+      - target-app
+
+  artex-postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: "artex"
+      POSTGRES_PASSWORD: "lab-only-pg-password"
+      POSTGRES_DB: "artex"
+    networks:
+      - lab_internal
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U artex -d artex"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+  artex:
+    build:
+      context: ${ARTEX_SRC_DIR}
+      dockerfile: ${ARTEX_DOCKERFILE}
+    depends_on:
+      artex-postgres:
+        condition: service_healthy
+      egress-proxy:
+        condition: service_started
+    environment:
+      ARTEX_PG_DSN: "postgres://artex:lab-only-pg-password@artex-postgres:5432/artex?sslmode=disable"
+      ARTEX_ADMIN_PASSWORD: "lab-only-artex-password-2026"
+      ARTEX_LANG: "en"
+      ARTEX_LLM_PROVIDER: "openai"
+      ARTEX_LLM_MODEL: "${ARTEX_LLM_MODEL:-gemini-3.5-flash-lite}"
+      ARTEX_LLM_BASE_URL: "https://generativelanguage.googleapis.com/v1beta/openai"
+      ARTEX_LLM_PROXY: "http://egress-proxy:3128"
+      OPENAI_API_KEY: "${GEMINI_API_KEY}"
+    ports:
+      - "127.0.0.1:18787:8787"
+    networks:
+      - lab_internal
+    tmpfs:
+      - /app/data:uid=100,gid=101
+      - /tmp:exec,uid=100,gid=101
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+
+networks:
+  lab_internal:
+    internal: true
+  lab_egress:
+    driver: bridge
