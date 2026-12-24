@@ -15,7 +15,8 @@
     "dev": "npm --workspace=@mirageguard/docker-server run dev",
     "start": "npm --workspace=@mirageguard/docker-server run start",
     "simulate": "node scripts/simulate-artex.mjs",
-    "feed:build": "node scripts/build-threat-feed.mjs"
+    "feed:build": "node scripts/build-threat-feed.mjs",
+    "deploy": "npm run build --workspace=@mirageguard/core && npx wrangler deploy"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

@@ -4,8 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
+    "build:core": "npm --prefix ../.. run build --workspace=@mirageguard/core",
+    "predev": "npm run build:core",
+    "dev": "npx wrangler dev",
+    "deploy": "npm run build:core && npx wrangler deploy",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

@@ -94,8 +94,15 @@ export type AiResponderFn = (ctx: AiMirageContext) => Promise<string | null>;
 export type TrustProxyMode = 'auto' | boolean;
 
 export interface MirageGuardConfig {
-  /** Target backend URL to reverse-proxy. If omitted, runs in Standalone Canary mode. */
+  /** Target backend URL to reverse-proxy. If omitted, runs in Standalone Canary or passthroughOrigin mode. */
   upstreamUrl?: string;
+  /**
+   * When true (and upstreamUrl is unset), forwards legitimate traffic directly to the platform's
+   * native origin via `fetch(request)` — ideal for a single Cloudflare Worker attached to 1..N custom domain Routes.
+   */
+  passthroughOrigin: boolean;
+  /** Optional custom fetch implementation for passthroughOrigin (defaults to global fetch; useful in tests). */
+  originFetch?: (request: Request) => Promise<Response>;
   /** Upstream proxy request timeout in ms (fail-safe) */
   upstreamTimeoutMs: number;
   /** Admin dashboard & API prefix (default: "/__mirage") */

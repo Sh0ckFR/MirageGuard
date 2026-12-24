@@ -117,14 +117,19 @@ export function resolveConfig(
     ? input.siemApiToken.trim()
     : undefined;
 
+  const passthroughOrigin = input.passthroughOrigin ?? false;
+  const hasUpstream = Boolean(input.upstreamUrl || passthroughOrigin);
+
   return {
     upstreamUrl: input.upstreamUrl,
+    passthroughOrigin,
+    originFetch: input.originFetch,
     upstreamTimeoutMs: input.upstreamTimeoutMs ?? 10_000,
     adminPath: (input.adminPath ?? '/__mirage').replace(/\/+$/, ''),
     adminToken,
     siemApiToken,
     allowQueryTokenAuth: input.allowQueryTokenAuth ?? false,
-    injectBreadcrumbs: input.injectBreadcrumbs ?? !input.upstreamUrl,
+    injectBreadcrumbs: input.injectBreadcrumbs ?? !hasUpstream,
     semanticCanary: input.semanticCanary ?? true,
     shadowRoutes: input.shadowRoutes ?? false,
     trustProxyHeaders: input.trustProxyHeaders ?? 'auto',
@@ -990,7 +995,11 @@ export function createMirageGuardApp(
             }
           : null,
         config: {
-          mode: config.upstreamUrl ? 'reverse-proxy' : 'standalone-canary',
+          mode: config.upstreamUrl
+            ? 'reverse-proxy'
+            : config.passthroughOrigin
+              ? 'passthrough-origin'
+              : 'standalone-canary',
           injectBreadcrumbs: config.injectBreadcrumbs,
           tarpitEnabled: config.tarpit.enabled,
           hybridAi: Boolean(config.aiResponder),
@@ -1082,7 +1091,8 @@ export function createMirageGuardApp(
 
   // --- Core MirageGuard Protection Pipeline (fail-open to upstream on store/lure errors) ---
   app.all('*', async (c) => {
-    const deferAmbiguous = Boolean(config.upstreamUrl) && !config.shadowRoutes;
+    const hasUpstream = Boolean(config.upstreamUrl || config.passthroughOrigin);
+    const deferAmbiguous = hasUpstream && !config.shadowRoutes;
     try {
       const intercepted = await handleMirageInterception(
         c.req.raw,

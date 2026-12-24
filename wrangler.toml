@@ -1,0 +1,39 @@
+name = "mirageguard"
+main = "apps/cloudflare-worker/src/index.ts"
+compatibility_date = "2026-01-01"
+
+# Root Wrangler config for 1-Click "Deploy to Cloudflare Workers" from the monorepo root
+# (keeps npm workspace resolution for @mirageguard/core intact).
+# Optional KV namespace for persistent state across edge isolates:
+# [[kv_namespaces]]
+# binding = "MIRAGE_KV"
+# id = "YOUR_KV_NAMESPACE_ID"
+
+# Optional Cloudflare Workers AI binding (free daily neurons):
+# [ai]
+# binding = "AI"
+
+[vars]
+ADMIN_PATH = "/__mirage"
+# SOC Console stays CLOSED until you configure a strong secret via:
+#   Cloudflare Dashboard -> Workers -> mirageguard -> Settings -> Variables and Secrets -> ADMIN_TOKEN
+#   (or: npx wrangler secret put ADMIN_TOKEN)
+# Leave UPSTREAM_URL empty to protect 1 or 50+ Cloudflare domains with ONE Worker:
+#   PASSTHROUGH_ORIGIN = "auto" runs Standalone Canary on *.workers.dev, and automatically
+#   passes legitimate traffic to each domain's Cloudflare DNS origin when you attach custom
+#   domain Routes (e.g. site1.com/*, site2.com/*) in Workers -> Settings -> Domains & Routes.
+UPSTREAM_URL = ""
+PASSTHROUGH_ORIGIN = "auto"
+SHADOW_ROUTES = "false"
+DECOY_ORG_NAME = "Enterprise Cloud"
+CLIENT_IP_HEADER = "cf-connecting-ip"
+ALLOW_QUERY_TOKEN_AUTH = "false"
+AI_MIRAGE = "false"
+TARPIT_ENABLED = "true"
+TARPIT_MAX_DELAY_MS = "3000"
+FEED_URL = "https://sh0ckfr.github.io/MirageGuard/feed.json"
+FEED_POLICY = "mirage"
+FEED_REPORT_ENABLED = "false"
+FEED_REPORT_URL = ""
+WEBHOOK_FORMAT = "generic"
+CF_WAF_MODE = "managed_challenge"
