@@ -16,7 +16,7 @@ Open-source active deception proxy, honeytoken engine, and collective threat fee
 
 [![Deploy to Cloudflare Workers](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Sh0ckFR/MirageGuard/tree/main/apps/cloudflare-worker)
 
-[Live Threat Feed](https://sh0ckfr.github.io/MirageGuard/) · [How It Works](#how-it-works) · [What It Does Not Do](#what-mirageguard-does-not-do) · [30s Quickstart](#try-it-in-30-seconds) · [Deploy](#deploy-in-production) · [Architecture](ARCHITECTURE.md) · [Security](SECURITY.md)
+[Live Threat Feed](https://sh0ckfr.github.io/MirageGuard/) · [How It Works](#how-it-works) · [ARTEX Benchmark](#empirical-evaluation-vs-artex) · [What It Does Not Do](#what-mirageguard-does-not-do) · [30s Quickstart](#try-it-in-30-seconds) · [Deploy](#deploy-in-production) · [Architecture](ARCHITECTURE.md) · [Security](SECURITY.md)
 
 </div>
 
@@ -45,6 +45,22 @@ Open-source active deception proxy, honeytoken engine, and collective threat fee
 
 ---
 
+## Empirical Evaluation vs. ARTEX
+
+Tested in a disposable, network-isolated Docker lab (`bench/`) against the widely used public ARTEX fork **[`jiwoochris/artex-global`](https://github.com/jiwoochris/artex-global)** (6.8k+ stars, commit `06b36d72`, compiled from source) across **80 trials** (20 trials × 2 configs × 2 Gemini models, 60-second budget per trial, IP rotated every 4 requests, **zero blocking enabled**):
+
+| Model | Configuration | Trials | Confirmed Detection | Median Detection Time | Synthetic Sentinel Reached | IP Rotations Tracked |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| `gemini-3.5-flash-lite` | Without MirageGuard | 20 | 0/20 | n/a | **13/20 (65.0%)** *(med. 20.3 s)* | 0/1356 |
+| `gemini-3.5-flash-lite` | **With MirageGuard** | 20 | **20/20 (100%)** | **10.0 s** | **0/20 (0.0%)** | **84/202 (41.6%)** |
+| `gemini-3.1-flash-lite` | Without MirageGuard | 20 | 0/20 | n/a | **16/20 (80.0%)** *(med. 34.5 s)* | 0/282 |
+| `gemini-3.1-flash-lite` | **With MirageGuard** | 20 | **20/20 (100%)** | **26.6 s** | **0/20 (0.0%)** | **44/138 (31.9%)** |
+
+- **Legitimate traffic benchmark (`bench/fp-benchmark.mjs`):** **0 / 151 false positives (0.0%)** across browsers (including a 1 MB upload), search crawlers, K8s/Actuator/Prometheus probes, and legitimate `/v1/models` & `POST /mcp` clients — median latency **0.44 ms** (p95 **1.04 ms**).
+- **What these numbers also show needs work:** Only **37.6% (`128/340`)** of IP rotations were correlated (when requests did not carry an explicit honeytoken). Results are currently limited to **60-second runs** on **two Flash-Lite models** against a synthetic target — frontier reasoning models, long engagements, and decoy-aware agents are not yet benchmarked. Full methodology, failed model attempts, and raw JSONL data are published in **[docs/evaluation.md](docs/evaluation.md)** and [`bench/results/phase1-raw.jsonl`](bench/results/phase1-raw.jsonl).
+
+---
+
 ## Built for CISOs & Engineering Teams
 
 | Pillar | What You Get |
@@ -61,7 +77,7 @@ Open-source active deception proxy, honeytoken engine, and collective threat fee
 Being transparent about boundaries is critical before putting any security tool in front of production traffic:
 
 - **Not a WAF or Vulnerability Patch:** MirageGuard does not stop SQLi, RCE, broken auth, or business-logic flaws on real application routes. It is an active deception, detection, and friction layer.
-- **Controlled Lab Evaluation Only (So Far):** Phase 1 results in [docs/evaluation.md](docs/evaluation.md) were measured in a disposable Docker lab against [`jiwoochris/artex-global`](https://github.com/jiwoochris/artex-global) on 60-second trials using two Flash-Lite models (`gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`) and a synthetic target (`40/40` detected, `0/40` sentinel hits vs `29/40` without MirageGuard, `37.6%` IP rotations tracked, `0/151` legitimate-traffic false positives). Frontier reasoning models (Pro/Sonnet/GPT-4.1), long-duration engagements, and adversarial decoy-aware agents have **not** been benchmarked yet.
+- **Lab Scope Only (So Far):** Benchmark numbers above come from 60-second trials against `jiwoochris/artex-global` on two Flash-Lite models and a synthetic target (see [docs/evaluation.md](docs/evaluation.md)). Frontier reasoning models (Pro/Sonnet/GPT-4.1), long-duration engagements, and adversarial decoy-aware agents have **not** been measured yet.
 - **Not Exclusively AI-Specific:** `CONFIRMED_AI_AGENT` indicates closed-loop adaptive follow-up (or a single high-weight signal such as a semantic canary or cross-IP honeytoken pivot). Non-AI multi-step exploit scripts that parse and replay extracted tokens can also trigger it.
 - **Unauthenticated Community Feed Relay:** The optional stateless ingest Worker (`apps/feed-ingest-worker`) does not cryptographically authenticate reporting organizations; it relies on `/24` subnet hashing, safelists, 21-day TTL, and Tier-2 consensus. Community reporting is opt-in and disabled by default (`FEED_REPORT_ENABLED="false"`).
 - **Reverse Proxy Caveats:** While MirageGuard streams large uploads without cloning and strips `Content-Encoding` on fetch-decompressed responses, running out-of-band (*Standalone Canary* or *NGINX/F5 Selective Canary Routing*) remains the lowest-impact deployment model for latency-sensitive or WebSocket/gRPC services.
