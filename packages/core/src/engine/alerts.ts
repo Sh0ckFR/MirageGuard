@@ -4,6 +4,7 @@ import type {
   AttackerSession,
   CloudflareWafConfig,
 } from '../types.js';
+import { isPrivateOrReservedIp } from './ip.js';
 import { classificationAtLeast } from './scoring.js';
 
 /**
@@ -128,7 +129,8 @@ export async function enforceCloudflareWafIfConfigured(
   if (
     !wafConfig ||
     session.wafBlocked ||
-    session.classification !== 'CONFIRMED_AI_AGENT'
+    session.classification !== 'CONFIRMED_AI_AGENT' ||
+    isPrivateOrReservedIp(session.ip)
   ) {
     return false;
   }

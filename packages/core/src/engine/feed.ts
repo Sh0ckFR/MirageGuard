@@ -6,10 +6,21 @@ import type {
   ThreatFeed,
   ThreatFeedEntry,
 } from '../types.js';
+import { isPrivateOrReservedIp } from './ip.js';
+
+const failureBackoff = new Map<string, { until: number; failures: number }>();
+const inFlightRefreshes = new Map<string, Promise<ThreatFeed | null>>();
+
+export function resetFeedBackoff(): void {
+  failureBackoff.clear();
+  inFlightRefreshes.clear();
+}
 
 /**
  * Loads and caches the zero-infra collective threat feed (e.g. GitHub Pages feed.json).
- * Never blocks or breaks requests if the feed URL is unreachable (fail-open).
+ * Never blocks or breaks requests if the feed URL is unreachable (fail-open),
+ * applies exponential failure backoff so unreachable feeds are not retried on every request,
+ * and deduplicates concurrent refreshes.
  */
 export async function lookupCollectiveFeed(
   ip: string,
@@ -24,10 +35,30 @@ export async function lookupCollectiveFeed(
   let cached = await store.getFeedCache();
 
   if (!cached || now - cached.fetchedAt > config.refreshIntervalMs) {
-    const refreshed = await fetchThreatFeed(config.url);
-    if (refreshed) {
-      await store.saveFeedCache(refreshed, now);
-      cached = { feed: refreshed, fetchedAt: now };
+    const backoff = failureBackoff.get(config.url);
+    if (!backoff || now >= backoff.until) {
+      let pending = inFlightRefreshes.get(config.url);
+      if (!pending) {
+        const targetUrl = config.url;
+        pending = fetchThreatFeed(targetUrl).finally(() => {
+          inFlightRefreshes.delete(targetUrl);
+        });
+        inFlightRefreshes.set(targetUrl, pending);
+      }
+      const refreshed = await pending;
+      if (refreshed) {
+        failureBackoff.delete(config.url);
+        await store.saveFeedCache(refreshed, now);
+        cached = { feed: refreshed, fetchedAt: now };
+      } else {
+        const failures = (backoff?.failures ?? 0) + 1;
+        const baseCooldown = Math.max(5_000, config.failureCooldownMs ?? 60_000);
+        const delay = Math.min(
+          Math.max(baseCooldown, config.refreshIntervalMs),
+          baseCooldown * Math.pow(2, Math.min(failures - 1, 5)),
+        );
+        failureBackoff.set(config.url, { until: Date.now() + delay, failures });
+      }
     }
   }
 
@@ -102,6 +133,9 @@ export async function submitCollectiveReport(
     return false;
   }
   if (session.classification !== 'CONFIRMED_AI_AGENT') {
+    return false;
+  }
+  if (isPrivateOrReservedIp(session.ip)) {
     return false;
   }
 

@@ -65,8 +65,10 @@ spec:
                   optional: true
             - name: ALLOW_QUERY_TOKEN_AUTH
               value: "false"
+            - name: SHADOW_ROUTES
+              value: "false"
             - name: TRUST_PROXY_HEADERS
-              value: "true"
+              value: "auto"
             - name: TRUSTED_PROXY_HOPS
               value: "1"
             - name: STRUCTURED_LOGS
@@ -75,6 +77,8 @@ spec:
               value: "true"
             - name: TARPIT_MAX_CONCURRENT
               value: "50"
+            - name: TARPIT_MAX_CONCURRENT_PER_IP
+              value: "3"
             - name: FEED_URL
               value: "https://sh0ckfr.github.io/MirageGuard/feed.json"
             - name: FEED_POLICY

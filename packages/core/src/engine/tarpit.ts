@@ -2,9 +2,14 @@ import type { AttackerSession, TarpitConfig } from '../types.js';
 import type { DeceptionProfile } from './polymorph.js';
 
 let activeTarpitSlots = 0;
+const activeTarpitByIp = new Map<string, number>();
 
 export function getActiveTarpitCount(): number {
   return activeTarpitSlots;
+}
+
+export function getActiveTarpitCountForIp(ip: string): number {
+  return activeTarpitByIp.get(ip) ?? 0;
 }
 
 /**
@@ -16,15 +21,22 @@ export function estimateTokens(text: string): number {
 
 /**
  * Computes progressive non-blocking tarpit delay (safe for Cloudflare Workers & Node).
- * Includes an anti-DoS concurrency cap so attackers cannot exhaust server sockets.
+ * Includes both global and per-IP concurrency caps so a single client cannot starve
+ * tarpit slots or exhaust server sockets.
  */
 export function computeTarpitDelayMs(
   session: AttackerSession,
   config: TarpitConfig,
+  clientIp?: string,
 ): number {
   if (!config.enabled) return 0;
   if (activeTarpitSlots >= config.maxConcurrentTarpits) {
     // Shed latency gracefully under flood while keeping Mirage & context drain active
+    return 0;
+  }
+  const ip = clientIp ?? session.ip;
+  const maxPerIp = Math.max(1, config.maxConcurrentTarpitsPerIp || 3);
+  if ((activeTarpitByIp.get(ip) ?? 0) >= maxPerIp) {
     return 0;
   }
 
@@ -47,14 +59,27 @@ export function computeTarpitDelayMs(
 export async function applyTarpitDelay(
   ms: number,
   maxConcurrent: number,
+  clientIp = 'unknown',
+  maxPerIp = 3,
 ): Promise<number> {
-  if (ms <= 0 || activeTarpitSlots >= maxConcurrent) return 0;
+  const perIpCap = Math.max(1, Math.min(maxPerIp, maxConcurrent));
+  const currentForIp = activeTarpitByIp.get(clientIp) ?? 0;
+  if (ms <= 0 || activeTarpitSlots >= maxConcurrent || currentForIp >= perIpCap) {
+    return 0;
+  }
   activeTarpitSlots += 1;
+  activeTarpitByIp.set(clientIp, currentForIp + 1);
   try {
     await new Promise((resolve) => setTimeout(resolve, ms));
     return ms;
   } finally {
     activeTarpitSlots = Math.max(0, activeTarpitSlots - 1);
+    const remaining = (activeTarpitByIp.get(clientIp) ?? 1) - 1;
+    if (remaining <= 0) {
+      activeTarpitByIp.delete(clientIp);
+    } else {
+      activeTarpitByIp.set(clientIp, remaining);
+    }
   }
 }
 

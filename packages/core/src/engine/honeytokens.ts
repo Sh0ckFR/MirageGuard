@@ -4,6 +4,9 @@ import type { DeceptionProfile } from './polymorph.js';
 
 const HEX = '0123456789abcdef';
 const ALNUM = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+const MAX_SESSION_ISSUED_TOKENS = 32;
+const MAX_SESSION_ISSUED_PATHS = 32;
+const MAX_CANDIDATE_TOKENS = 16;
 
 function randomChars(alphabet: string, length: number): string {
   const bytes = new Uint8Array(length);
@@ -79,9 +82,15 @@ export async function issueHoneytoken(
   if (kind === 'admin_path') {
     if (!session.issuedPaths.includes(token)) {
       session.issuedPaths.push(token);
+      if (session.issuedPaths.length > MAX_SESSION_ISSUED_PATHS) {
+        session.issuedPaths = session.issuedPaths.slice(-MAX_SESSION_ISSUED_PATHS);
+      }
     }
   } else if (!session.issuedTokens.includes(token)) {
     session.issuedTokens.push(token);
+    if (session.issuedTokens.length > MAX_SESSION_ISSUED_TOKENS) {
+      session.issuedTokens = session.issuedTokens.slice(-MAX_SESSION_ISSUED_TOKENS);
+    }
   }
 
   return token;
@@ -123,6 +132,9 @@ export function extractCandidateHoneytokens(
     if (matches) {
       for (const m of matches) {
         found.add(m);
+        if (found.size >= MAX_CANDIDATE_TOKENS) {
+          return Array.from(found);
+        }
       }
     }
   }

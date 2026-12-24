@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  generateDeceptionSeed,
   MemoryStateStore,
   type AttackerSession,
   type GlobalMetrics,
@@ -236,6 +237,31 @@ export class SqliteStateStore implements StateStore {
          ON CONFLICT(key) DO UPDATE SET data = excluded.data`,
       )
       .run('metrics', JSON.stringify(current));
+  }
+}
+
+/**
+ * Loads or generates a persistent per-installation DECEPTION_SEED stored alongside
+ * the SQLite database (`<sqlitePath>.seed`, mode 0600) so polymorphic paths and
+ * honeytokens remain consistent across Docker container restarts without requiring
+ * a manual env var. Falls back to an ephemeral random seed on read-only filesystems.
+ */
+export function loadOrCreatePersistedSeed(sqlitePath?: string): string {
+  if (!sqlitePath || sqlitePath === 'memory' || sqlitePath === ':memory:') {
+    return generateDeceptionSeed();
+  }
+  const seedFile = `${path.resolve(sqlitePath)}.seed`;
+  try {
+    if (fs.existsSync(seedFile)) {
+      const existing = fs.readFileSync(seedFile, 'utf8').trim();
+      if (existing.length >= 16) return existing;
+    }
+    const created = generateDeceptionSeed();
+    fs.mkdirSync(path.dirname(seedFile), { recursive: true });
+    fs.writeFileSync(seedFile, `${created}\n`, { encoding: 'utf8', mode: 0o600 });
+    return created;
+  } catch {
+    return generateDeceptionSeed();
   }
 }
 

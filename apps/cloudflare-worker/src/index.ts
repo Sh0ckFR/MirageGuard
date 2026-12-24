@@ -1,8 +1,10 @@
 import {
   createMirageGuardApp,
+  generateDeceptionSeed,
   MemoryStateStore,
   type AiResponderFn,
   type FeedPolicy,
+  type TrustProxyMode,
   type WebhookFormat,
 } from '@mirageguard/core';
 import { CloudflareKvStateStore } from './kv-store.js';
@@ -21,6 +23,8 @@ export interface Env {
   ADMIN_TOKEN?: string;
   SIEM_API_TOKEN?: string;
   ALLOW_QUERY_TOKEN_AUTH?: string;
+  SHADOW_ROUTES?: string;
+  TRUST_PROXY_HEADERS?: string;
   CLIENT_IP_HEADER?: string;
   TRUSTED_PROXY_HOPS?: string;
   STRUCTURED_LOGS?: string;
@@ -44,6 +48,34 @@ export interface Env {
 }
 
 const fallbackStore = new MemoryStateStore();
+let cachedWorkerSeed: string | null = null;
+const KV_SEED_KEY = 'sys:deception_seed';
+
+async function resolveWorkerDeceptionSeed(env: Env): Promise<string> {
+  if (env.DECEPTION_SEED?.trim()) {
+    return env.DECEPTION_SEED.trim();
+  }
+  if (cachedWorkerSeed) {
+    return cachedWorkerSeed;
+  }
+  if (env.MIRAGE_KV) {
+    try {
+      const existing = await env.MIRAGE_KV.get(KV_SEED_KEY);
+      if (existing && existing.trim().length >= 16) {
+        cachedWorkerSeed = existing.trim();
+        return cachedWorkerSeed;
+      }
+      const generated = generateDeceptionSeed();
+      await env.MIRAGE_KV.put(KV_SEED_KEY, generated);
+      cachedWorkerSeed = generated;
+      return generated;
+    } catch {
+      // Fall through to random per-isolate seed (never a constant string)
+    }
+  }
+  cachedWorkerSeed = generateDeceptionSeed();
+  return cachedWorkerSeed;
+}
 
 function buildWorkersAiResponder(env: Env): AiResponderFn | undefined {
   if (env.AI_MIRAGE !== 'true' || !env.AI) return undefined;
@@ -96,21 +128,35 @@ export default {
           }
         : undefined;
 
+    const deceptionSeed = await resolveWorkerDeceptionSeed(env);
+    const rawTrustProxy = (env.TRUST_PROXY_HEADERS ?? 'true').trim().toLowerCase();
+    const trustProxyHeaders: TrustProxyMode =
+      rawTrustProxy === 'false' ? false : rawTrustProxy === 'auto' ? 'auto' : true;
+    const injectBreadcrumbs =
+      env.INJECT_BREADCRUMBS === 'true'
+        ? true
+        : env.INJECT_BREADCRUMBS === 'false'
+          ? false
+          : undefined;
+
     const { app } = createMirageGuardApp(
       {
         upstreamUrl: env.UPSTREAM_URL || undefined,
         adminPath: env.ADMIN_PATH || '/__mirage',
-        adminToken: env.ADMIN_TOKEN || 'change-me-before-production',
+        // Console stays closed until a strong ADMIN_TOKEN secret is configured via Wrangler
+        adminToken: env.ADMIN_TOKEN || undefined,
         siemApiToken: env.SIEM_API_TOKEN || undefined,
-        allowQueryTokenAuth: env.ALLOW_QUERY_TOKEN_AUTH !== 'false',
-        clientIpHeader: env.CLIENT_IP_HEADER || undefined,
+        allowQueryTokenAuth: env.ALLOW_QUERY_TOKEN_AUTH === 'true',
+        shadowRoutes: env.SHADOW_ROUTES === 'true',
+        trustProxyHeaders,
+        // Default provider header on Cloudflare Workers is cf-connecting-ip
+        clientIpHeader: env.CLIENT_IP_HEADER || 'cf-connecting-ip',
         trustedProxyHops: Number(env.TRUSTED_PROXY_HOPS ?? '1') || 1,
         structuredLogging: env.STRUCTURED_LOGS === 'true',
         decoyOrgName: env.DECOY_ORG_NAME || 'Enterprise Cloud',
-        // Kerckhoffs seed: explicit DECEPTION_SEED, or derived consistently across all edge isolates from ADMIN_TOKEN
-        deceptionSeed: env.DECEPTION_SEED || `cf-worker-seed:${env.ADMIN_TOKEN || 'default'}`,
+        deceptionSeed,
         decoyKeyPrefix: env.DECOY_KEY_PREFIX || undefined,
-        injectBreadcrumbs: env.INJECT_BREADCRUMBS !== 'false',
+        injectBreadcrumbs,
         aiResponder: buildWorkersAiResponder(env),
         tarpit: {
           enabled: env.TARPIT_ENABLED !== 'false',
