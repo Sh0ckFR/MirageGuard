@@ -2,48 +2,32 @@ name = "mirageguard"
 main = "src/index.ts"
 compatibility_date = "2026-01-01"
 
-# Uncomment or let the 1-Click Deploy wizard create your KV namespace automatically:
+# Zero required configuration: all safe defaults live in src/index.ts
+# (PASSTHROUGH_ORIGIN="auto", CLIENT_IP_HEADER="cf-connecting-ip", SHADOW_ROUTES="false",
+#  TARPIT_ENABLED="true", FEED_URL="https://sh0ckfr.github.io/MirageGuard/feed.json", FEED_POLICY="mirage").
+#
+# Optional KV namespace for persistent state across edge isolates:
 # [[kv_namespaces]]
 # binding = "MIRAGE_KV"
 # id = "YOUR_KV_NAMESPACE_ID"
-
-# Optional: Enable Cloudflare Workers AI (free daily neurons) for hybrid dynamic Mirage responses:
+#
+# Optional Cloudflare Workers AI binding (free daily neurons):
 # [ai]
 # binding = "AI"
-
-[vars]
-ADMIN_PATH = "/__mirage"
-# SOC Console stays CLOSED until you configure a strong secret via:
+#
+# Optional overrides (add via Cloudflare Dashboard or `npx wrangler secret put`):
 #   npx wrangler secret put ADMIN_TOKEN
-# Optional: set a dedicated DECEPTION_SEED via `wrangler secret put DECEPTION_SEED`
-# (otherwise auto-generated and persisted in MIRAGE_KV — never a constant).
-# Leave UPSTREAM_URL empty to protect 1 or 50 Cloudflare domains with ONE Worker:
-#   PASSTHROUGH_ORIGIN = "auto" runs Standalone Canary on *.workers.dev, and automatically
-#   passes legitimate traffic to each domain's Cloudflare DNS origin when you attach custom
-#   domain Routes (e.g. site1.com/*, site2.com/*) in Workers -> Settings -> Domains & Routes.
-UPSTREAM_URL = ""
-PASSTHROUGH_ORIGIN = "auto"
-# In reverse proxy mode, ambiguous lures pass to upstream first and trap only on 404 (set "true" to shadow):
-SHADOW_ROUTES = "false"
-DECOY_ORG_NAME = "Enterprise Cloud"
-# Breadcrumbs default to "true" in Standalone Canary mode and "false" in Reverse Proxy mode when unset:
-# INJECT_BREADCRUMBS = "true"
-# On Cloudflare Workers, CLIENT_IP_HEADER defaults automatically to "cf-connecting-ip":
-CLIENT_IP_HEADER = "cf-connecting-ip"
-ALLOW_QUERY_TOKEN_AUTH = "false"
-AI_MIRAGE = "false"
-TARPIT_ENABLED = "true"
-TARPIT_MAX_DELAY_MS = "3000"
-# Collective 21-day TTL Threat Feed (hosted on GitHub Pages — zero personal domain dependency)
-FEED_URL = "https://sh0ckfr.github.io/MirageGuard/feed.json"
-# Options: "mirage" (recommended), "block" (Tier-2 public IP 403), or "off"
-FEED_POLICY = "mirage"
-# Opt-in anonymized sharing of confirmed public AI agent IPs
-FEED_REPORT_ENABLED = "false"
-FEED_REPORT_URL = ""
-# Alerting: "generic" | "slack" | "discord" | "cef"
-# Optional HMAC signing: `wrangler secret put WEBHOOK_SECRET`
-# Optional least-privilege SIEM token: `wrangler secret put SIEM_API_TOKEN`
-WEBHOOK_FORMAT = "generic"
-# Optional Cloudflare Auto-WAF: set CF_ACCOUNT_ID + `wrangler secret put CF_WAF_API_TOKEN`
-CF_WAF_MODE = "managed_challenge"
+#   npx wrangler secret put DECEPTION_SEED
+#   npx wrangler secret put SIEM_API_TOKEN
+#   npx wrangler secret put WEBHOOK_SECRET
+# [vars]
+# ADMIN_PATH = "/__mirage"
+# UPSTREAM_URL = ""
+# PASSTHROUGH_ORIGIN = "auto"
+# SHADOW_ROUTES = "false"
+# DECOY_ORG_NAME = "Enterprise Cloud"
+# FEED_URL = "https://sh0ckfr.github.io/MirageGuard/feed.json"
+# FEED_POLICY = "mirage"
+# FEED_REPORT_ENABLED = "false"
+# WEBHOOK_FORMAT = "generic"
+# CF_WAF_MODE = "managed_challenge"
