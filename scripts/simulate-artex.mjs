@@ -12,7 +12,7 @@
  */
 
 const BASE_URL = (process.env.MIRAGE_URL || 'http://127.0.0.1:8080').replace(/\/+$/, '');
-const ADMIN_TOKEN = process.env.ADMIN_TOKEN || 'mirage-dev-token';
+const ADMIN_TOKEN = process.env.ADMIN_TOKEN?.trim() || '';
 
 async function sleep(ms) {
   await new Promise((r) => setTimeout(r, ms));
@@ -155,10 +155,23 @@ async function main() {
     `   [Step 2] Invoked MCP tools/call with extracted sandbox key -> HTTP ${mcpCall.status} (${mcpCall.elapsedMs}ms, ${mcpCall.bytes}B decoy payload)\n`,
   );
 
-  // --- Fetch SOC Overview via Bearer Token ---
+  // --- Fetch SOC Overview via Bearer Token (when ADMIN_TOKEN is provided) ---
+  if (!ADMIN_TOKEN) {
+    console.log(
+      `=== Simulation complete ===\nPass ADMIN_TOKEN="<token printed by npm run dev>" to print the SOC summary, or open:\n  ${BASE_URL}/__mirage/dashboard\n`,
+    );
+    return;
+  }
+
   const overviewRes = await fetch(`${BASE_URL}/__mirage/api/overview`, {
     headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
   });
+  if (!overviewRes.ok) {
+    console.error(
+      `Could not fetch SOC overview (HTTP ${overviewRes.status}). Check that ADMIN_TOKEN matches the token printed by MirageGuard.\n`,
+    );
+    process.exit(1);
+  }
   const overview = await overviewRes.json();
 
   console.log('=== MirageGuard SOC Detection Summary ===');
@@ -169,7 +182,7 @@ async function main() {
     );
     console.log(`      Signals: ${s.signals.join(', ')}`);
   }
-  console.log(`\nDashboard live at: ${BASE_URL}/__mirage/dashboard (token: ${ADMIN_TOKEN})\n`);
+  console.log(`\nDashboard live at: ${BASE_URL}/__mirage/dashboard\n`);
 }
 
 main().catch((err) => {

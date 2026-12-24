@@ -17,8 +17,10 @@ export interface TarpitConfig {
   baseDelayMs: number;
   /** Hard cap on delay per request in ms (safe for Edge/Workers) */
   maxDelayMs: number;
-  /** Maximum concurrent tarpit sleeps to prevent self-DoS under flood */
+  /** Maximum concurrent tarpit sleeps globally to prevent self-DoS under flood */
   maxConcurrentTarpits: number;
+  /** Maximum concurrent tarpit sleeps a single client IP may hold (prevents slot starvation) */
+  maxConcurrentTarpitsPerIp: number;
   /** Whether to inflate realistic JSON/OpenAPI responses to drain LLM context windows */
   inflateResponses: boolean;
   /** Maximum response inflation in KB */
@@ -32,6 +34,8 @@ export interface CollectiveFeedConfig {
   policy: FeedPolicy;
   /** Refresh interval in milliseconds (default 15 min) */
   refreshIntervalMs: number;
+  /** Backoff cooldown in ms after an unreachable feed fetch (default 60s, exponential up to refreshIntervalMs) */
+  failureCooldownMs?: number;
   /** Opt-in anonymized sharing of CONFIRMED_AI_AGENT IPs */
   reportEnabled: boolean;
   /** Optional stateless ingest endpoint (e.g. Cloudflare Worker relay) */
@@ -87,6 +91,8 @@ export interface AiMirageContext {
 
 export type AiResponderFn = (ctx: AiMirageContext) => Promise<string | null>;
 
+export type TrustProxyMode = 'auto' | boolean;
+
 export interface MirageGuardConfig {
   /** Target backend URL to reverse-proxy. If omitted, runs in Standalone Canary mode. */
   upstreamUrl?: string;
@@ -94,18 +100,20 @@ export interface MirageGuardConfig {
   upstreamTimeoutMs: number;
   /** Admin dashboard & API prefix (default: "/__mirage") */
   adminPath: string;
-  /** Token required to access dashboard & admin API */
-  adminToken: string;
+  /** Token required to access dashboard & admin API (undefined = console closed) */
+  adminToken?: string;
   /** Optional read-only token for SIEM / Prometheus / blocklist ingestion only */
   siemApiToken?: string;
-  /** Allow ?token=... query-string login upgrade (set false in strict enterprise prod) */
+  /** Allow ?token=... query-string login upgrade (disabled by default) */
   allowQueryTokenAuth: boolean;
-  /** Inject invisible breadcrumbs into proxied HTML/robots.txt/headers */
+  /** Inject invisible breadcrumbs into proxied HTML/robots.txt/headers (false by default in reverse-proxy mode) */
   injectBreadcrumbs: boolean;
   /** Include subtle defensive verification markers inside fake artifacts */
   semanticCanary: boolean;
-  /** Trust reverse proxy IP headers (CF-Connecting-IP, X-Forwarded-For, X-Real-IP) */
-  trustProxyHeaders: boolean;
+  /** Intercept ambiguous lures before checking the real app (false by default: pass to app first, trap only on 404) */
+  shadowRoutes: boolean;
+  /** Trust reverse proxy IP headers: 'auto' (only when TCP peer is private/loopback), true, or false */
+  trustProxyHeaders: TrustProxyMode;
   /** Explicit trusted client IP header (e.g. "True-Client-IP", "X-Azure-ClientIP") */
   clientIpHeader?: string;
   /** Number of trusted proxy hops appending to X-Forwarded-For (reads from right to prevent spoofing) */

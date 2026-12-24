@@ -150,9 +150,14 @@ export function updateSessionScore(input: ScoringInput): {
   return { score, classification, newSignals };
 }
 
+const MAX_SESSION_SIGNALS = 32;
+
 function addSignal(session: AttackerSession, newSignals: string[], signal: string): void {
   if (!session.signals.includes(signal)) {
     session.signals.push(signal);
+    if (session.signals.length > MAX_SESSION_SIGNALS) {
+      session.signals = session.signals.slice(-MAX_SESSION_SIGNALS);
+    }
   }
   newSignals.push(signal);
 }

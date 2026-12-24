@@ -21,7 +21,22 @@ export async function proxyToUpstream(
 
   const incomingUrl = new URL(request.url);
   const upstreamBase = new URL(config.upstreamUrl);
-  const targetUrl = new URL(incomingUrl.pathname + incomingUrl.search, upstreamBase);
+
+  // Prevent SSRF via protocol-relative paths like "//other-host/x"
+  const targetUrl = new URL(upstreamBase.toString());
+  const basePath = upstreamBase.pathname.replace(/\/+$/, '');
+  const normalizedPath = `/${incomingUrl.pathname.replace(/^\/+/, '')}`;
+  targetUrl.pathname = `${basePath}${normalizedPath}`;
+  targetUrl.search = incomingUrl.search;
+  if (targetUrl.origin !== upstreamBase.origin) {
+    return new Response(
+      JSON.stringify({ error: 'bad_request', message: 'Invalid request path.' }),
+      {
+        status: 400,
+        headers: { 'Content-Type': 'application/json; charset=utf-8' },
+      },
+    );
+  }
 
   const forwardHeaders = new Headers(request.headers);
   forwardHeaders.set('host', upstreamBase.host);
@@ -32,27 +47,27 @@ export async function proxyToUpstream(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), config.upstreamTimeoutMs);
 
-  const init: RequestInit = {
+  const init: RequestInit & { duplex?: 'half' } = {
     method: request.method,
     headers: forwardHeaders,
     redirect: 'manual',
     signal: controller.signal,
   };
-  if (request.method !== 'GET' && request.method !== 'HEAD') {
+  if (request.method !== 'GET' && request.method !== 'HEAD' && request.body !== null) {
     init.body = request.body;
+    init.duplex = 'half';
   }
 
   try {
     const upstreamRes = await fetch(targetUrl.toString(), init);
     clearTimeout(timer);
     return await decorateLegitimateResponse(upstreamRes, incomingUrl.pathname, config);
-  } catch (err) {
+  } catch {
     clearTimeout(timer);
     return new Response(
       JSON.stringify({
         error: 'upstream_unreachable',
         message: 'Upstream gateway timeout or service unavailable.',
-        detail: err instanceof Error ? err.message : 'timeout_or_network_error',
       }),
       {
         status: 502,
@@ -68,6 +83,13 @@ async function decorateLegitimateResponse(
   config: MirageGuardConfig,
 ): Promise<Response> {
   const headers = new Headers(res.headers);
+  // Fetch transparently decompresses gzip/deflate/br bodies; forwarding Content-Encoding
+  // or the compressed Content-Length would corrupt client decoding.
+  if (headers.has('content-encoding')) {
+    headers.delete('content-encoding');
+    headers.delete('content-length');
+  }
+
   if (config.injectBreadcrumbs) {
     for (const [k, v] of Object.entries(buildDecoyResponseHeaders(config.profile))) {
       if (!headers.has(k)) {

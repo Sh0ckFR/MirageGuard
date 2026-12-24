@@ -13,22 +13,29 @@ compatibility_date = "2026-01-01"
 
 [vars]
 ADMIN_PATH = "/__mirage"
-# Set ADMIN_TOKEN via `wrangler secret put ADMIN_TOKEN` in production!
-ADMIN_TOKEN = "change-me-before-production"
-# Leave UPSTREAM_URL empty to run in zero-risk Standalone Canary mode,
+# SOC Console stays CLOSED until you configure a strong secret via:
+#   npx wrangler secret put ADMIN_TOKEN
+# Optional: set a dedicated DECEPTION_SEED via `wrangler secret put DECEPTION_SEED`
+# (otherwise auto-generated and persisted in MIRAGE_KV — never a constant).
+# Leave UPSTREAM_URL empty to run in out-of-band Standalone Canary mode,
 # or set it to your origin app URL (e.g. "https://origin.example.com") for Reverse Proxy mode.
 UPSTREAM_URL = ""
+# In reverse proxy mode, ambiguous lures pass to upstream first and trap only on 404 (set "true" to shadow):
+SHADOW_ROUTES = "false"
 DECOY_ORG_NAME = "Enterprise Cloud"
-# Set a secret DECEPTION_SEED via `wrangler secret put DECEPTION_SEED` for unique polymorphic decoys
-INJECT_BREADCRUMBS = "true"
+# Breadcrumbs default to "true" in Standalone Canary mode and "false" in Reverse Proxy mode when unset:
+# INJECT_BREADCRUMBS = "true"
+# On Cloudflare Workers, CLIENT_IP_HEADER defaults automatically to "cf-connecting-ip":
+CLIENT_IP_HEADER = "cf-connecting-ip"
+ALLOW_QUERY_TOKEN_AUTH = "false"
 AI_MIRAGE = "false"
 TARPIT_ENABLED = "true"
 TARPIT_MAX_DELAY_MS = "3000"
 # Collective 21-day TTL Threat Feed (hosted on GitHub Pages — zero personal domain dependency)
 FEED_URL = "https://sh0ckfr.github.io/MirageGuard/feed.json"
-# Options: "mirage" (recommended), "block" (Tier-2 403), or "off"
+# Options: "mirage" (recommended), "block" (Tier-2 public IP 403), or "off"
 FEED_POLICY = "mirage"
-# Opt-in anonymized sharing of confirmed AI agent IPs
+# Opt-in anonymized sharing of confirmed public AI agent IPs
 FEED_REPORT_ENABLED = "false"
 FEED_REPORT_URL = ""
 # Alerting: "generic" | "slack" | "discord" | "cef"

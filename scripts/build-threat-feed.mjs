@@ -273,8 +273,8 @@ function renderLandingPageHtml(repoSlug) {
       <span class="eyebrow">MIT Open-Source &middot; 1-Click Activation &middot; Zero Vendor Lock-In</span>
       <h1>Trap Autonomous Offensive AI Agents Before They Map Your Enterprise</h1>
       <p class="lead">
-        Deploy MirageGuard in 60 seconds inside your own Cloudflare account or Docker stack.
-        Prove autonomous AI agents (ARTEX &amp; co) with ~0% false positives, drain their tokens in a stateful Mirage, and share a 21-day TTL collective blocklist.
+        Deploy MirageGuard in 60 seconds inside your own Kubernetes cluster, Docker host, or Cloudflare account.
+        Detect adaptive offensive agents (ARTEX &amp; co) with low-noise polymorphic honeytokens, slow them down in a stateful Mirage, and consume a 21-day TTL collective blocklist.
       </p>
       <div class="cta-row">
         <a class="btn-primary" href="${cfDeployUrl}" target="_blank" rel="noopener">Deploy to Cloudflare (1-Click, Free)</a>
@@ -326,7 +326,7 @@ function renderLandingPageHtml(repoSlug) {
       <div>
         <label>Deployment Mode</label>
         <select id="gMode">
-          <option value="canary">Standalone Canary (Zero-Risk, no upstream touched)</option>
+          <option value="canary">Standalone Canary (Out-of-band, no upstream touched)</option>
           <option value="proxy">Reverse Proxy Shield (In front of existing app/API)</option>
         </select>
         <div id="upstreamWrap" style="display:none">
@@ -335,12 +335,12 @@ function renderLandingPageHtml(repoSlug) {
         </div>
         <label>Collective Threat Feed Policy (21-day TTL)</label>
         <select id="gPolicy">
-          <option value="mirage">mirage (Recommended — trap Tier-2 IPs safely)</option>
-          <option value="block">block (Immediate HTTP 403 on Tier-2 IPs)</option>
+          <option value="mirage">mirage (Recommended — trap Tier-2 public IPs safely)</option>
+          <option value="block">block (Immediate HTTP 403 on Tier-2 public IPs)</option>
           <option value="off">off (Local detection only)</option>
         </select>
-        <label>Admin Password (ADMIN_TOKEN)</label>
-        <input id="gToken" value="replace-with-strong-secret" />
+        <label>Admin Password (ADMIN_TOKEN — leave blank to auto-generate on startup)</label>
+        <input id="gToken" value="" placeholder="Leave blank to auto-generate a strong random token" />
         <label>Optional Webhook URL (Slack / Discord / SIEM)</label>
         <input id="gWebhook" placeholder="https://hooks.slack.com/services/..." />
       </div>
@@ -380,16 +380,18 @@ function renderLandingPageHtml(repoSlug) {
       document.getElementById('upstreamWrap').style.display = mode === 'proxy' ? 'block' : 'none';
       const upstream = document.getElementById('gUpstream').value.trim();
       const policy = document.getElementById('gPolicy').value;
-      const token = document.getElementById('gToken').value.trim() || 'change-me';
+      const token = document.getElementById('gToken').value.trim();
       const webhook = document.getElementById('gWebhook').value.trim();
 
       const lines = [
         'docker run -d --name mirageguard --restart unless-stopped \\\\',
         '  -p 8080:8080 -v mirageguard_data:/app/data \\\\',
         '  -e SQLITE_PATH="/app/data/mirageguard.db" \\\\',
-        '  -e ADMIN_TOKEN="' + token + '" \\\\',
         '  -e FEED_POLICY="' + policy + '" \\\\',
       ];
+      if (token) {
+        lines.push('  -e ADMIN_TOKEN="' + token + '" \\\\');
+      }
       if (policy !== 'off') {
         lines.push('  -e FEED_URL="' + feedUrl + '" \\\\');
       }

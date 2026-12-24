@@ -12,27 +12,32 @@ services:
       # Set REDIS_URL (e.g. redis://redis:6379/0) for multi-replica HA deployments:
       REDIS_URL: "${REDIS_URL:-}"
       RETENTION_DAYS: "21"
-      ADMIN_TOKEN: "${MIRAGE_ADMIN_TOKEN:-mirage-dev-token}"
+      # Leave MIRAGE_ADMIN_TOKEN empty to auto-generate a strong random token on startup (printed in logs):
+      ADMIN_TOKEN: "${MIRAGE_ADMIN_TOKEN:-}"
       # Optional least-privilege read-only token for SIEM / Prometheus scraping:
       SIEM_API_TOKEN: "${SIEM_API_TOKEN:-}"
-      ALLOW_QUERY_TOKEN_AUTH: "${ALLOW_QUERY_TOKEN_AUTH:-true}"
-      # Leave UPSTREAM_URL empty for zero-risk Standalone Canary / Selective Routing mode,
+      ALLOW_QUERY_TOKEN_AUTH: "${ALLOW_QUERY_TOKEN_AUTH:-false}"
+      # Leave UPSTREAM_URL empty for Standalone Canary / Selective Routing mode,
       # or set e.g. http://your-app:3000 to protect an existing service:
       UPSTREAM_URL: "${UPSTREAM_URL:-}"
+      # In reverse proxy mode, ambiguous lures pass to upstream first and trap only on 404 (set true to shadow):
+      SHADOW_ROUTES: "${SHADOW_ROUTES:-false}"
       DECOY_ORG_NAME: "${DECOY_ORG_NAME:-Acme Cloud Corp}"
-      # Secret Kerckhoffs seed (recommended: `openssl rand -hex 32`) — makes paths, tokens, headers & MCP tools unique per org:
+      # Secret Kerckhoffs seed (auto-persisted alongside SQLite DB if unset; set explicitly for multi-pod HA):
       DECEPTION_SEED: "${DECEPTION_SEED:-}"
       # Optional explicit honeytoken prefix override (auto-derived from DECEPTION_SEED if unset):
       DECOY_KEY_PREFIX: "${DECOY_KEY_PREFIX:-}"
       # Optional OpenAI-compatible local LLM (Ollama / vLLM) for dynamic synthetic JSON on novel probes:
       # LLM_API_URL: "http://ollama:11434/v1/chat/completions"
       # LLM_MODEL: "llama3.1:8b"
-      TRUST_PROXY_HEADERS: "${TRUST_PROXY_HEADERS:-true}"
+      # "auto" trusts proxy headers ONLY when the TCP peer is private/loopback (can be forced to "true" or "false"):
+      TRUST_PROXY_HEADERS: "${TRUST_PROXY_HEADERS:-auto}"
       TRUSTED_PROXY_HOPS: "${TRUSTED_PROXY_HOPS:-1}"
       # CLIENT_IP_HEADER: "True-Client-IP"
       STRUCTURED_LOGS: "${STRUCTURED_LOGS:-true}"
       TARPIT_ENABLED: "true"
       TARPIT_MAX_CONCURRENT: "50"
+      TARPIT_MAX_CONCURRENT_PER_IP: "3"
       FEED_URL: "${FEED_URL:-https://sh0ckfr.github.io/MirageGuard/feed.json}"
       FEED_POLICY: "mirage"
       # FEED_REPORT_ENABLED: "false"

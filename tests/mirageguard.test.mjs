@@ -199,8 +199,8 @@ test('collective threat feed blocks Tier-2 IP when feed policy is set to block',
   assert.equal(res.status, 403);
 });
 
-test('admin console uses HttpOnly cookie session login, strips query token, and exports CEF + blocklist', async () => {
-  const { app } = makeApp();
+test('admin console uses HttpOnly cookie session login, strips opt-in query token, and exports CEF + blocklist', async () => {
+  const { app } = makeApp({ allowQueryTokenAuth: true });
 
   // Unauthenticated dashboard returns login HTML (401)
   const unauthDash = await app.fetch(new Request('http://example.test/__mirage/dashboard'));
