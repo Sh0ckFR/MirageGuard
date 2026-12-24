@@ -14,7 +14,7 @@ Open-source active deception proxy, honeytoken engine, and collective threat fee
 
 <br />
 
-[![Deploy to Cloudflare Workers](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Sh0ckFR/MirageGuard/tree/main/apps/cloudflare-worker)
+[![Deploy to Cloudflare Workers](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Sh0ckFR/MirageGuard)
 
 [Live Threat Feed](https://sh0ckfr.github.io/MirageGuard/) · [How It Works](#how-it-works) · [ARTEX Benchmark](#empirical-evaluation-vs-artex) · [What It Does Not Do](#what-mirageguard-does-not-do) · [30s Quickstart](#try-it-in-30-seconds) · [Deploy](#deploy-in-production) · [Architecture](ARCHITECTURE.md) · [Security](SECURITY.md)
 
@@ -163,12 +163,15 @@ docker run -d --name mirageguard --restart unless-stopped \
 </details>
 
 <details>
-<summary><strong>3. Cloudflare Workers (1-Click, $0 Free Tier)</strong></summary>
+<summary><strong>3. Cloudflare Workers (1-Click, 1 or 50+ Domains with One Worker, $0 Free Tier)</strong></summary>
 
-1. Click **[Deploy to Cloudflare Workers](https://deploy.workers.cloudflare.com/?url=https://github.com/Sh0ckFR/MirageGuard/tree/main/apps/cloudflare-worker)** (or `cd apps/cloudflare-worker && npx wrangler deploy`).
-2. The SOC Console stays **closed by default** until you set a strong secret: `npx wrangler secret put ADMIN_TOKEN`.
-3. `CLIENT_IP_HEADER` defaults to `cf-connecting-ip` on Workers, and `DECEPTION_SEED` is automatically persisted in `MIRAGE_KV` (or randomized per isolate — never a constant).
-4. Leave `UPSTREAM_URL=""` for Standalone Canary mode, or set your origin URL for Reverse Proxy mode.
+One single Worker can protect **1, 10, or 50+ Cloudflare domains** simultaneously — with **no `UPSTREAM_URL` to configure**:
+
+1. Click **[Deploy to Cloudflare Workers](https://deploy.workers.cloudflare.com/?url=https://github.com/Sh0ckFR/MirageGuard)** → **Deploy** (clones the monorepo so `@mirageguard/core` compiles automatically before deploying).
+2. In Cloudflare **Workers → mirageguard → Settings → Variables and Secrets**, add a strong secret `ADMIN_TOKEN` (the SOC Console stays closed until you set it).
+3. In **Settings → Domains & Routes → Add → Route**, attach as many domains as you want to the same Worker:
+   - **Full multi-domain protection (`PASSTHROUGH_ORIGIN="auto"`, default):** add `site1.com/*`, `site2.com/*`, `api.site3.com/*`. Legitimate traffic passes automatically to each domain's Cloudflare DNS origin (`fetch(request)`), ambiguous lures trap only on `404`, and decoys (`/.env.bak`, etc.) feed one unified SOC Console (while `*.workers.dev` stays in Standalone Canary mode).
+   - **Surgical decoy-only routes:** attach only specific paths like `site1.com/.env*` and `site1.com/api/internal/*` if you don't want normal traffic touching the Worker at all.
 
 </details>
 
@@ -231,7 +234,8 @@ Zero-infra threat intelligence compiled hourly by GitHub Actions — safelisted 
 | `ADMIN_TOKEN` | *(Docker: auto-generated; Workers/Core: closed)* | Full SOC Console & admin API secret (placeholders rejected) |
 | `SIEM_API_TOKEN` | *(optional)* | Least-privilege **read-only** token (`/metrics`, `/api/events.cef`, `/api/blocklist.txt`, `/api/overview`) |
 | `ALLOW_QUERY_TOKEN_AUTH` | `false` | Set `"true"` only if you explicitly want `?token=` login upgrade |
-| `UPSTREAM_URL` | `""` | Empty = Standalone Canary / Selective Routing; set URL for Reverse Proxy mode |
+| `UPSTREAM_URL` | `""` | Empty = Standalone Canary / Selective Routing; set URL for explicit single-target Reverse Proxy mode |
+| `PASSTHROUGH_ORIGIN` | `auto` *(Workers)* / `false` *(Docker)* | On Cloudflare Workers, `"auto"` runs Standalone Canary on `*.workers.dev` and transparently passes legitimate traffic to each domain's Cloudflare DNS origin (`fetch(request)`) on custom domain Routes (`site1.com/*`, `site2.com/*`, ...) without setting `UPSTREAM_URL` |
 | `SHADOW_ROUTES` | `false` | Set `"true"` to intercept ambiguous lures before checking the upstream/app |
 | `INJECT_BREADCRUMBS` | `true` *(canary)* / `false` *(proxy)* | Inject invisible breadcrumbs into HTML, `/robots.txt`, and headers |
 | `DECEPTION_SEED` | *(persisted alongside SQLite / KV)* | Secret Kerckhoffs seed (share across K8s pods) making paths, prefixes, headers & MCP tools unique per org |
@@ -265,7 +269,7 @@ Zero-infra threat intelligence compiled hourly by GitHub Actions — safelisted 
 | `deploy/k8s/deployment.yaml` | Production Kubernetes manifests (`PodSecurity: restricted`, non-root, probes, `NetworkPolicy`) |
 | `deploy/nginx/selective-canary.conf` | NGINX / F5 / Ingress *Selective Canary Routing* config |
 | `scripts/` | Threat feed compiler, official CDN/crawler safelist sync, Mini-ARTEX live simulator |
-| `tests/` | Automated test suite (35 tests covering proxy hardening, security defaults, fail-open resilience, Kerckhoffs polymorphism, MCP, SIEM RBAC, SQLite TTL, Redis HA, feed) |
+| `tests/` | Automated test suite (37 tests covering multi-domain passthrough, proxy hardening, security defaults, fail-open resilience, Kerckhoffs polymorphism, MCP, SIEM RBAC, SQLite TTL, Redis HA, feed) |
 
 ```bash
 npm run build       # Build core & server workspaces

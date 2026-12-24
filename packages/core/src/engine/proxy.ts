@@ -16,7 +16,28 @@ export async function proxyToUpstream(
   config: MirageGuardConfig,
 ): Promise<Response> {
   if (!config.upstreamUrl) {
-    return renderStandalonePortal(request, config);
+    if (!config.passthroughOrigin) {
+      return renderStandalonePortal(request, config);
+    }
+    // Multi-domain platform pass-through (e.g. Cloudflare Workers Routes):
+    // forward original request transparently to each domain's configured DNS origin.
+    const incomingUrl = new URL(request.url);
+    const fetcher = config.originFetch ?? fetch;
+    try {
+      const originRes = await fetcher(request);
+      return await decorateLegitimateResponse(originRes, incomingUrl.pathname, config);
+    } catch {
+      return new Response(
+        JSON.stringify({
+          error: 'upstream_unreachable',
+          message: 'Upstream gateway timeout or service unavailable.',
+        }),
+        {
+          status: 502,
+          headers: { 'Content-Type': 'application/json; charset=utf-8' },
+        },
+      );
+    }
   }
 
   const incomingUrl = new URL(request.url);

@@ -19,6 +19,12 @@ export interface Env {
   AI?: WorkersAiBinding;
   AI_MIRAGE?: string;
   UPSTREAM_URL?: string;
+  /**
+   * "auto" (default): Standalone Canary on *.workers.dev/localhost, and transparent
+   * multi-domain pass-through (`fetch(request)`) on any custom domain attached via Cloudflare Routes.
+   * Can also be forced to "true" or "false".
+   */
+  PASSTHROUGH_ORIGIN?: string;
   ADMIN_PATH?: string;
   ADMIN_TOKEN?: string;
   SIEM_API_TOKEN?: string;
@@ -139,9 +145,24 @@ export default {
           ? false
           : undefined;
 
+    const reqHostname = new URL(request.url).hostname.toLowerCase();
+    const isPreviewHost =
+      reqHostname.endsWith('.workers.dev') ||
+      reqHostname === 'localhost' ||
+      reqHostname === '127.0.0.1';
+    const rawPassthrough = (env.PASSTHROUGH_ORIGIN ?? 'auto').trim().toLowerCase();
+    const passthroughOrigin = env.UPSTREAM_URL
+      ? false
+      : rawPassthrough === 'true'
+        ? true
+        : rawPassthrough === 'false'
+          ? false
+          : !isPreviewHost;
+
     const { app } = createMirageGuardApp(
       {
         upstreamUrl: env.UPSTREAM_URL || undefined,
+        passthroughOrigin,
         adminPath: env.ADMIN_PATH || '/__mirage',
         // Console stays closed until a strong ADMIN_TOKEN secret is configured via Wrangler
         adminToken: env.ADMIN_TOKEN || undefined,
